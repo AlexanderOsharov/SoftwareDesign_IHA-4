@@ -99,28 +99,43 @@ public class KafkaOrderConsumer : BackgroundService
     {
         try
         {
-            var data = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(payload);
-            if (data == null || !data.ContainsKey("orderId") || !data.ContainsKey("success"))
+            using var doc = JsonSerializer.Deserialize<JsonDocument>(payload);
+            if (doc == null) return;
+        
+            var data = doc.RootElement;
+       
+            if (!data.TryGetProperty("orderId", out var orderIdElement) ||
+                !data.TryGetProperty("success", out var successElement))
                 return;
 
-            var orderId = Guid.Parse(data["orderId"].GetString()!);
-            var success = data["success"].GetBoolean();
-            var message = data.TryGetValue("message", out var msgElement) 
-                ? msgElement.GetString() 
+            var orderIdStr = orderIdElement.GetString();
+            var success = successElement.GetBoolean();
+        
+            if (string.IsNullOrEmpty(orderIdStr)) return;
+        
+            var orderId = Guid.Parse(orderIdStr);
+        
+            var message = data.TryGetProperty("message", out var msgElement) 
+                ? msgElement.GetString() ?? string.Empty
                 : string.Empty;
-            var amount = data.TryGetValue("amount", out var amtElement)
+            
+            var amount = data.TryGetProperty("amount", out var amtElement) && amtElement.ValueKind == JsonValueKind.Number
                 ? amtElement.GetDecimal()
                 : 0;
-            var balance = data.TryGetValue("balance", out var balElement)
+            
+            var balance = data.TryGetProperty("balance", out var balElement) && balElement.ValueKind == JsonValueKind.Number
                 ? balElement.GetDecimal()
                 : 0;
-            var isRetry = data.TryGetValue("retry", out var retryElement) && retryElement.GetBoolean();
+            
+            var isRetry = data.TryGetProperty("retry", out var retryElement) && retryElement.ValueKind == JsonValueKind.True;
 
             using var scope = _scopeFactory.CreateScope();
             var repo = scope.ServiceProvider.GetRequiredService<OrderRepository>();
 
-            var newStatus = success ? OrderStatus.Finished : isRetry && message.Contains("Insufficient funds") ? OrderStatus.WaitingForFunds : OrderStatus.PaymentFailed;
-            
+            var newStatus = success ? OrderStatus.Finished : 
+                           isRetry && message.Contains("Insufficient funds") ? OrderStatus.WaitingForFunds : 
+                           OrderStatus.PaymentFailed;
+        
             await repo.UpdateStatusAsync(orderId, newStatus);
 
             _logger.LogInformation("Order {OrderId} status updated to {Status}. Message: {Message}",
@@ -139,7 +154,7 @@ public class KafkaOrderConsumer : BackgroundService
                 "OrderStatusChanged", 
                 JsonSerializer.Serialize(new
                 {
-                    orderId = orderId,
+                    orderId = orderId.ToString(),
                     status = newStatus.ToString(),
                     message = statusMessage,
                     timestamp = DateTime.UtcNow,
@@ -152,13 +167,16 @@ public class KafkaOrderConsumer : BackgroundService
                 "PaymentCompleted",
                 JsonSerializer.Serialize(new
                 {
-                    orderId = orderId,
+                    orderId = orderId.ToString(),
                     success = success,
                     amount = amount,
                     message = message,
                     balance = balance,
                     timestamp = DateTime.UtcNow
                 }));
+
+            await OrderStatusHub.NotifyOrderStatusChanged(_hubContext, orderId, newStatus, statusMessage);
+            await OrderStatusHub.NotifyPaymentCompleted(_hubContext, orderId, success, amount, balance, message);
 
         }
         catch (Exception ex)

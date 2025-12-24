@@ -166,6 +166,114 @@ public class OrdersController : ControllerBase
             return StatusCode(500, new { error = "Error getting order", details = ex.Message });
         }
     }
+
+    [HttpGet("status/{status}")]
+    public async Task<IActionResult> GetOrdersByStatus([FromQuery] Guid userId, string status)
+    {
+        _logger.LogInformation("Getting orders for user {UserId} with status {Status}", userId, status);
+    
+        if (userId == Guid.Empty)
+        {
+            return BadRequest(new { error = "UserId is required" });
+        }
+    
+        if (!Enum.TryParse<OrderStatus>(status, true, out var statusEnum))
+        {
+            return BadRequest(new { error = $"Invalid status: {status}" });
+        }
+
+        try
+        {
+            // Получаем все заказы пользователя через репозиторий
+            var allOrders = await _orderRepository.GetOrdersByUserIdAsync(userId);
+        
+            // Фильтруем по статусу
+            var filteredOrders = allOrders
+                .Where(o => o.Status == statusEnum)
+                .Select(o => new
+                {
+                    id = o.Id,
+                    userId = o.UserId,
+                    amount = o.Amount,
+                    status = o.Status.ToString(),
+                    createdAt = o.CreatedAt,
+                    updatedAt = o.UpdatedAt
+                })
+                .ToList();
+        
+            return Ok(filteredOrders);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting orders by status {Status} for user {UserId}", status, userId);
+            return StatusCode(500, new { error = "Internal server error", details = ex.Message });
+        }
+    }
+
+    [HttpGet("by-status/{status}")]
+    public async Task<IActionResult> GetOrdersByStatus(string status)
+    {
+        try
+        {
+            // Парсим статус
+            if (!Enum.TryParse<OrderStatus>(status, true, out var statusEnum))
+            {
+                return BadRequest(new { error = $"Invalid status: {status}" });
+            }
+        
+            // Получаем заказы с этим статусом
+            var orders = await _orderRepository.GetOrdersByStatusAsync(statusEnum);
+        
+            // Проекция для ответа
+            var result = orders.Select(o => new
+            {
+                id = o.Id,
+                userId = o.UserId,
+                amount = o.Amount,
+                createdAt = o.CreatedAt
+            }).ToList();
+        
+            return Ok(result);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting orders by status {Status}", status);
+            return StatusCode(500, new { error = "Internal server error" });
+        }
+    }
+
+    [HttpPut("{id:guid}/status")]
+    public async Task<IActionResult> UpdateOrderStatus(Guid id, [FromBody] UpdateStatusDto dto)
+    {
+        try
+        {
+            var order = await _orderRepository.GetByIdAsync(id);
+            if (order == null)
+                return NotFound(new { error = $"Order {id} not found" });
+
+            if (!Enum.TryParse<OrderStatus>(dto.Status, true, out var statusEnum))
+                return BadRequest(new { error = $"Invalid status: {dto.Status}" });
+
+            await _orderRepository.UpdateStatusAsync(id, statusEnum);
+        
+            // Отправляем уведомление через SignalR
+            await OrderStatusHub.NotifyOrderStatusChanged(_hubContext, id, statusEnum, "Статус обновлен автоматически");
+        
+            return Ok(new 
+            { 
+                success = true,
+                orderId = id,
+                status = statusEnum.ToString(),
+                updatedAt = DateTime.UtcNow
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating order {OrderId} status", id);
+            return StatusCode(500, new { error = "Internal server error", details = ex.Message });
+        }
+    }
 }
 
+public record UpdateStatusDto(string Status);
 public record CreateOrderDto(Guid UserId, decimal Amount);

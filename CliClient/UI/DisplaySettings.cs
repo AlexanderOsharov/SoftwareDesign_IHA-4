@@ -1,9 +1,12 @@
 namespace CliClient.UI;
 
-class DisplaySettings
+public class DisplaySettings
 {
-    public bool ShowEmojis { get; set; }
-    public ColorMode ColorMode { get; set; }
-    public bool AutoRefreshBalance { get; set; }
-    public bool NotificationSound { get; set; }
+    public bool ShowEmojis { get; set; } = true;
+    public ColorMode ColorMode { get; set; } = ColorMode.Full;
+    public bool AutoRefreshBalance { get; set; } = true;
+    public bool NotificationSound { get; set; } = false;
+    public bool ShowProgressAnimation { get; set; } = true;
+    public bool ShowAsCards { get; set; } = false;
+    public int NotificationsPerPage { get; set; } = 10;
 }

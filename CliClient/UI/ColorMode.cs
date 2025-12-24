@@ -1,6 +1,6 @@
 namespace CliClient.UI;
 
-enum ColorMode
+public enum ColorMode
 {
     Full,
     Simple,

@@ -1,3 +1,4 @@
+using CliClient;
 using CliClient.Services;
 using CliClient.Models;
 using CliClient.UI;
@@ -438,6 +439,15 @@ async Task SubscribeToOrderStatus()
 
 void ShowNotificationsMenu()
 {
+    var settingsService = new DisplaySettingsService();
+    var settings = settingsService.Settings;
+    
+    var viewer = new NotificationViewer(
+        notificationService, 
+        currentUserId, 
+        settings,
+        apiService);
+    
     while (true)
     {
         var notifications = notificationService.GetNotifications(currentUserId);
@@ -447,11 +457,11 @@ void ShowNotificationsMenu()
         
         var menu = new Dictionary<string, string>
         {
-            ["1"] = "Просмотреть все",
-            ["2"] = "Просмотреть с фильтром",
-            ["3"] = "Очистить историю",
-            ["4"] = "Экспорт в файл",
-            ["5"] = "Настройки отображения",
+            ["1"] = $"📋 Просмотреть все ({(settings.ShowAsCards ? "карточки" : "список")})",
+            ["2"] = "🔍 Просмотреть с фильтром",
+            ["3"] = "🗑️ Очистить историю",
+            ["4"] = "💾 Экспорт в файл",
+            ["5"] = $"⚙️ Настройки отображения {(settings.ShowAsCards ? "🎴" : "📄")}",
             ["0"] = "Назад"
         };
         
@@ -463,17 +473,16 @@ void ShowNotificationsMenu()
         switch (choice)
         {
             case "1":
-                ConsoleUI.ShowNotificationHistory(notifications);
-                ConsoleUI.WaitForEnter();
+                viewer.ShowNotifications();
                 break;
             case "2":
-                ShowFilteredNotifications();
+                viewer.ShowFilteredNotifications();
                 break;
             case "3":
                 if (inputService.Confirm("Вы уверены, что хотите очистить историю уведомлений?"))
                 {
                     notificationService.ClearNotifications(currentUserId);
-                    ConsoleUI.ShowSuccess("История уведомлений очищена");
+                    ConsoleUI.ShowSuccess("✅ История уведомлений очищена");
                     ConsoleUI.WaitForEnter();
                 }
                 break;
@@ -492,7 +501,7 @@ void ShowNotificationsMenu()
         }
     }
 }
-
+/*
 void ShowFilteredNotifications()
 {
     var filter = new NotificationFilter();
@@ -523,7 +532,7 @@ void ShowFilteredNotifications()
     ConsoleUI.ShowNotificationHistory(notifications, "Отфильтрованные уведомления");
     ConsoleUI.WaitForEnter();
 }
-
+*/
 void ExportNotifications()
 {
     Console.Write("Введите путь для сохранения файла (например: notifications.json): ");
@@ -578,57 +587,132 @@ void ChangeUser()
 
 async Task ManageSubscriptions()
 {
-    ConsoleUI.ShowHeader("Управление подписками");
-    
-    // Получаем активные подписки (имитация)
-    var activeSubscriptions = new List<SubscriptionInfo>
+    while (true)
     {
-        new SubscriptionInfo { OrderId = Guid.NewGuid(), SubscribedAt = DateTime.Now.AddHours(-1) },
-        new SubscriptionInfo { OrderId = Guid.NewGuid(), SubscribedAt = DateTime.Now.AddMinutes(-30) }
-    };
-    
-    Console.WriteLine($"{ConsoleUI.Yellow}Активные подписки: {activeSubscriptions.Count}{ConsoleUI.Reset}\n");
-    
-    var menu = new Dictionary<string, string>
-    {
-        ["1"] = "📋 Показать активные подписки",
-        ["2"] = "🔔 Подписаться на новый заказ",
-        ["3"] = "🚫 Отписаться от заказа",
-        ["4"] = "🔄 Обновить все подписки",
-        ["0"] = "Назад"
-    };
-    
-    ConsoleUI.ShowMenu(menu);
-    Console.Write($"{ConsoleUI.Blue}👉 Выбор:{ConsoleUI.Reset} ");
-    
-    var choice = Console.ReadLine()?.Trim();
-    
-    switch (choice)
-    {
-        case "1":
-            ShowActiveSubscriptions(activeSubscriptions);
-            break;
-        case "2":
-            await SubscribeToNewOrder();
-            break;
-        case "3":
-            await UnsubscribeFromOrder();
-            break;
-        case "4":
-            ConsoleUI.ShowInfo("🔄 Обновление подписок...");
-            await Task.Delay(1000);
-            ConsoleUI.ShowSuccess("✅ Подписки обновлены");
-            ConsoleUI.WaitForEnter();
-            break;
-        case "0":
-            return;
-        default:
-            ConsoleUI.ShowWarning("Неверный выбор");
-            ConsoleUI.WaitForEnter();
-            break;
+        ConsoleUI.ShowHeader("Управление подписками");
+        
+        // Получаем активные подписки из SignalRService
+        var activeSubscriptions = signalRService.GetActiveSubscriptions();
+        
+        Console.WriteLine($"{ConsoleUI.Yellow}Активные подписки: {activeSubscriptions.Count}{ConsoleUI.Reset}\n");
+        
+        var menu = new Dictionary<string, string>
+        {
+            ["1"] = "📋 Показать активные подписки",
+            ["2"] = "🔔 Подписаться на новый заказ",
+            ["3"] = "🚫 Отписаться от заказа",
+            ["4"] = "🔄 Проверить все подписки",
+            ["0"] = "Назад"
+        };
+        
+        ConsoleUI.ShowMenu(menu);
+        Console.Write($"{ConsoleUI.Blue}👉 Выбор:{ConsoleUI.Reset} ");
+        
+        var choice = Console.ReadLine()?.Trim();
+        
+        switch (choice)
+        {
+            case "1":
+                ShowActiveSubscriptionsList(activeSubscriptions);
+                break;
+            case "2":
+                await SubscribeToNewOrder();
+                break;
+            case "3":
+                await UnsubscribeFromOrder();
+                break;
+            case "4":
+                await CheckAllSubscriptionsAsync(activeSubscriptions);
+                break;
+            case "0":
+                return;
+            default:
+                ConsoleUI.ShowWarning("Неверный выбор");
+                ConsoleUI.WaitForEnter();
+                break;
+        }
     }
 }
 
+void ShowActiveSubscriptionsList(List<Guid> subscriptions)
+{
+    if (!subscriptions.Any())
+    {
+        ConsoleUI.ShowInfo("ℹ️ Активных подписок нет");
+        ConsoleUI.WaitForEnter();
+        return;
+    }
+    
+    ConsoleUI.ShowHeader("Активные подписки");
+    
+    foreach (var orderId in subscriptions)
+    {
+        Console.WriteLine($"{ConsoleUI.Cyan}📦 Заказ: {orderId}{ConsoleUI.Reset}");
+        
+        // Пытаемся получить информацию о заказе
+        try
+        {
+            var response = apiService.GetAsync<JsonElement>($"/orders/{orderId}").Result;
+            if (response.Success)
+            {
+                var data = response.Data!;
+                if (data.TryGetProperty("status", out var status))
+                {
+                    Console.WriteLine($"   📊 Статус: {status}");
+                }
+            }
+        }
+        catch { /* Игнорируем ошибки */ }
+        
+        Console.WriteLine();
+    }
+    
+    ConsoleUI.WaitForEnter();
+}
+
+async Task CheckAllSubscriptionsAsync(List<Guid> subscriptions)
+{
+    using var loader = new Loader("Проверяю подписки...");
+    
+    int checkedCount = 0;
+    int failedCount = 0;
+    
+    foreach (var orderId in subscriptions)
+    {
+        try
+        {
+            var success = await signalRService.SubscribeToOrderAsync(orderId);
+            if (success)
+            {
+                checkedCount++;
+            }
+            else
+            {
+                failedCount++;
+            }
+        }
+        catch (Exception ex)
+        {
+            failedCount++;
+            Console.WriteLine($"❌ Ошибка проверки подписки {orderId}: {ex.Message}");
+        }
+    }
+    
+    loader.Stop();
+    
+    if (failedCount == 0)
+    {
+        ConsoleUI.ShowSuccess($"✅ Проверено {checkedCount} подписок, все активны");
+    }
+    else
+    {
+        ConsoleUI.ShowWarning($"⚠️ Проверено {checkedCount} подписок, {failedCount} неактивны");
+    }
+    
+    ConsoleUI.WaitForEnter();
+}
+
+/*
 void ShowActiveSubscriptions(List<SubscriptionInfo> subscriptions)
 {
     if (!subscriptions.Any())
@@ -649,7 +733,7 @@ void ShowActiveSubscriptions(List<SubscriptionInfo> subscriptions)
     }
     
     ConsoleUI.WaitForEnter();
-}
+}*/
 
 async Task SubscribeToNewOrder()
 {
@@ -662,10 +746,37 @@ async Task SubscribeToNewOrder()
         return;
     }
     
+    // ПРОВЕРКА: Существует ли заказ
+    using var checkLoader = new Loader("Проверяю заказ...");
+    var checkResponse = await apiService.GetAsync<JsonElement>($"/orders/{orderId}");
+    checkLoader.Stop();
+    
+    if (!checkResponse.Success)
+    {
+        ConsoleUI.ShowError($"❌ Заказ {orderId} не найден или произошла ошибка");
+        Console.WriteLine($"   {checkResponse.Error}");
+        
+        Console.Write($"\n{ConsoleUI.Yellow}⚠️ Хотите все равно подписаться? (да/нет): {ConsoleUI.Reset}");
+        var answer = Console.ReadLine()?.Trim().ToLower();
+        
+        if (answer != "да" && answer != "д" && answer != "yes" && answer != "y")
+        {
+            ConsoleUI.WaitForEnter();
+            return;
+        }
+    }
+    else
+    {
+        // Показываем информацию о заказе
+        var data = checkResponse.Data!;
+        if (data.TryGetProperty("status", out var status))
+        {
+            Console.WriteLine($"\n{ConsoleUI.Cyan}📦 Заказ найден! Текущий статус: {status}{ConsoleUI.Reset}");
+        }
+    }
+    
     using var loader = new Loader("Подключаюсь...");
-    
     var success = await signalRService.SubscribeToOrderAsync(orderId);
-    
     loader.Stop();
     
     if (success)
@@ -680,7 +791,71 @@ async Task SubscribeToNewOrder()
     
     ConsoleUI.WaitForEnter();
 }
-
+/*
+async Task ShowSubscriptionsWithInfo(List<Guid> subscriptions)
+{
+    if (!subscriptions.Any())
+    {
+        ConsoleUI.ShowInfo("ℹ️ Активных подписок нет");
+        return;
+    }
+    
+    ConsoleUI.ShowHeader("Мои подписки");
+    
+    foreach (var orderId in subscriptions)
+    {
+        Console.Write($"{ConsoleUI.Cyan}📦 Заказ: {orderId}");
+        
+        try
+        {
+            var response = await apiService.GetAsync<JsonElement>($"/orders/{orderId}");
+            if (response.Success)
+            {
+                var data = response.Data!;
+                if (data.TryGetProperty("status", out var status))
+                {
+                    var statusStr = status.GetString()!;
+                    var color = GetStatusColor(statusStr);
+                    Console.WriteLine($" - {color}{statusStr}{ConsoleUI.Reset}");
+                    
+                    if (data.TryGetProperty("amount", out var amount))
+                    {
+                        Console.WriteLine($"   💰 Сумма: {amount.GetDecimal():F2} ₽");
+                    }
+                    
+                    if (data.TryGetProperty("createdAt", out var createdAt))
+                    {
+                        Console.WriteLine($"   📅 Создан: {DateTime.Parse(createdAt.GetString()!):dd.MM.yyyy HH:mm}");
+                    }
+                }
+            }
+            else
+            {
+                Console.WriteLine($" - {ConsoleUI.Red}❌ НЕ НАЙДЕН{ConsoleUI.Reset}");
+            }
+        }
+        catch
+        {
+            Console.WriteLine($" - {ConsoleUI.Yellow}⚠️ ОШИБКА ПРОВЕРКИ{ConsoleUI.Reset}");
+        }
+        
+        Console.WriteLine();
+    }
+}
+*/
+/*
+string GetStatusColor(string status)
+{
+    return status.ToLower() switch
+    {
+        "finished" => ConsoleUI.Green,
+        "paymentfailed" => ConsoleUI.Red,
+        "waitingforfunds" => ConsoleUI.Yellow,
+        "paymentpending" => ConsoleUI.Blue,
+        _ => ConsoleUI.Cyan
+    };
+}
+*/
 async Task UnsubscribeFromOrder()
 {
     ConsoleUI.ShowHeader("Отписка от заказа");
@@ -734,55 +909,71 @@ void ExportData()
 
 void ShowDisplaySettings()
 {
+    var settingsService = new DisplaySettingsService();
+    var settings = settingsService.Settings;
+    
     ConsoleUI.ShowHeader("Настройки отображения");
     
-    var settings = new DisplaySettings
+    while (true)
     {
-        ShowEmojis = true,
-        ColorMode = ColorMode.Full,
-        AutoRefreshBalance = true,
-        NotificationSound = false
-    };
-    
-    var menu = new Dictionary<string, string>
-    {
-        ["1"] = $"🎭 Эмодзи: {(settings.ShowEmojis ? "Вкл" : "Выкл")}",
-        ["2"] = $"🎨 Цвета: {settings.ColorMode}",
-        ["3"] = $"🔄 Авто-обновление баланса: {(settings.AutoRefreshBalance ? "Вкл" : "Выкл")}",
-        ["4"] = $"🔔 Звук уведомлений: {(settings.NotificationSound ? "Вкл" : "Выкл")}",
-        ["5"] = "💾 Сохранить настройки",
-        ["0"] = "Назад"
-    };
-    
-    ConsoleUI.ShowMenu(menu);
-    Console.Write($"{ConsoleUI.Blue}👉 Выбор:{ConsoleUI.Reset} ");
-    
-    var choice = Console.ReadLine()?.Trim();
-    
-    switch (choice)
-    {
-        case "1":
-            settings.ShowEmojis = !settings.ShowEmojis;
-            ConsoleUI.ShowSuccess($"✅ Эмодзи {(settings.ShowEmojis ? "включены" : "выключены")}");
-            ConsoleUI.WaitForEnter();
-            ShowDisplaySettings();
-            break;
-        case "2":
-            settings.ColorMode = settings.ColorMode == ColorMode.Full ? ColorMode.Simple : ColorMode.Full;
-            ConsoleUI.ShowSuccess($"✅ Цветовой режим: {settings.ColorMode}");
-            ConsoleUI.WaitForEnter();
-            ShowDisplaySettings();
-            break;
-        case "5":
-            ConsoleUI.ShowSuccess("✅ Настройки сохранены (в памяти)");
-            ConsoleUI.WaitForEnter();
-            break;
-        case "0":
-            return;
-        default:
-            ConsoleUI.ShowWarning("Неверный выбор");
-            ConsoleUI.WaitForEnter();
-            ShowDisplaySettings();
-            break;
+        Console.WriteLine($"🎭 Эмодзи: {(settings.ShowEmojis ? "Вкл" : "Выкл")}");
+        Console.WriteLine($"🎨 Цвета: {settings.ColorMode}");
+        Console.WriteLine($"🔄 Авто-обновление баланса: {(settings.AutoRefreshBalance ? "Вкл" : "Выкл")}");
+        Console.WriteLine($"🔔 Звук уведомлений: {(settings.NotificationSound ? "Вкл" : "Выкл")}");
+        Console.WriteLine($"📊 Показывать прогресс: {(settings.ShowProgressAnimation ? "Вкл" : "Выкл")}");
+        Console.WriteLine();
+        
+        Console.WriteLine("1. Переключить эмодзи");
+        Console.WriteLine("2. Сменить цветовой режим");
+        Console.WriteLine("3. Переключить авто-обновление баланса");
+        Console.WriteLine("4. Переключить звук уведомлений");
+        Console.WriteLine("5. Переключить показ прогресса");
+        Console.WriteLine("6. Сохранить и выйти");
+        Console.WriteLine("0. Выйти без сохранения");
+        
+        Console.Write($"{ConsoleUI.Blue}👉 Выбор:{ConsoleUI.Reset} ");
+        var choice = Console.ReadLine()?.Trim();
+        
+        switch (choice)
+        {
+            case "1":
+                settings.ShowEmojis = !settings.ShowEmojis;
+                ConsoleUI.ShowSuccess($"Эмодзи {(settings.ShowEmojis ? "включены" : "выключены")}");
+                break;
+            case "2":
+                settings.ColorMode = settings.ColorMode switch
+                {
+                    ColorMode.Full => ColorMode.Simple,
+                    ColorMode.Simple => ColorMode.Monochrome,
+                    _ => ColorMode.Full
+                };
+                ConsoleUI.ShowSuccess($"Цветовой режим: {settings.ColorMode}");
+                break;
+            case "3":
+                settings.AutoRefreshBalance = !settings.AutoRefreshBalance;
+                ConsoleUI.ShowSuccess($"Авто-обновление баланса {(settings.AutoRefreshBalance ? "включено" : "выключено")}");
+                break;
+            case "4":
+                settings.NotificationSound = !settings.NotificationSound;
+                ConsoleUI.ShowSuccess($"Звук уведомлений {(settings.NotificationSound ? "включен" : "выключен")}");
+                break;
+            case "5":
+                settings.ShowProgressAnimation = !settings.ShowProgressAnimation;
+                ConsoleUI.ShowSuccess($"Показ прогресса {(settings.ShowProgressAnimation ? "включен" : "выключен")}");
+                break;
+            case "6":
+                settingsService.SaveSettings();
+                ConsoleUI.ShowSuccess("Настройки сохранены");
+                return;
+            case "0":
+                return;
+            default:
+                ConsoleUI.ShowWarning("Неверный выбор");
+                break;
+        }
+        
+        ConsoleUI.WaitForEnter("Нажмите Enter для продолжения...");
+        Console.Clear();
+        ConsoleUI.ShowHeader("Настройки отображения");
     }
 }

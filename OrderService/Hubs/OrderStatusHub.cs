@@ -6,7 +6,12 @@ namespace OrderService.Hubs;
 
 public class OrderStatusHub : Hub
 {
-    private static readonly Dictionary<Guid, HashSet<string>> _connections = new();
+    private readonly ILogger<OrderStatusHub> _logger;
+
+    public OrderStatusHub(ILogger<OrderStatusHub> logger)
+    {
+        _logger = logger;
+    }
 
     public async Task SubscribeToOrder(string orderIdStr)
     {
@@ -14,17 +19,14 @@ public class OrderStatusHub : Hub
         {
             await Groups.AddToGroupAsync(Context.ConnectionId, orderId.ToString());
             
-            lock (_connections)
-            {
-                if (!_connections.ContainsKey(orderId))
-                    _connections[orderId] = new HashSet<string>();
-                _connections[orderId].Add(Context.ConnectionId);
-            }
+            _logger.LogInformation("👤 Пользователь {ConnectionId} подписался на заказ {OrderId}", 
+                Context.ConnectionId, orderId);
             
             await Clients.Caller.SendAsync("Subscribed", new 
             { 
                 OrderId = orderId,
-                Message = $"Вы успешно подписались на обновления заказа {orderId}"
+                Message = $"Вы успешно подписались на обновления заказа {orderId}",
+                Timestamp = DateTime.UtcNow
             });
         }
         else
@@ -35,21 +37,7 @@ public class OrderStatusHub : Hub
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        lock (_connections)
-        {
-            var connectionsToRemove = new List<Guid>();
-            
-            foreach (var (orderId, conns) in _connections)
-            {
-                conns.Remove(Context.ConnectionId);
-                if (conns.Count == 0)
-                    connectionsToRemove.Add(orderId);
-            }
-            
-            foreach (var orderId in connectionsToRemove)
-                _connections.Remove(orderId);
-        }
-        
+        _logger.LogInformation("👤 Пользователь {ConnectionId} отключился", Context.ConnectionId);
         await base.OnDisconnectedAsync(exception);
     }
 
@@ -69,12 +57,50 @@ public class OrderStatusHub : Hub
                 Timestamp = DateTime.UtcNow
             };
             
+            var json = JsonSerializer.Serialize(notification);
+            
             await hubContext.Clients.Group(orderId.ToString())
-                .SendAsync("OrderStatusChanged", JsonSerializer.Serialize(notification));
+                .SendAsync("OrderStatusChanged", json);
+                
+            Console.WriteLine($"🔔 SignalR: Отправлено уведомление для заказа {orderId}, статус: {status}");
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error sending notification: {ex.Message}");
+            Console.WriteLine($"❌ SignalR: Ошибка отправки уведомления: {ex.Message}");
+        }
+    }
+
+    // 🔥 ДОБАВЛЯЕМ: Метод для отправки платежных уведомлений
+    public static async Task NotifyPaymentCompleted(
+        IHubContext<OrderStatusHub> hubContext,
+        Guid orderId,
+        bool success,
+        decimal amount,
+        decimal balance,
+        string? message = null)
+    {
+        try
+        {
+            var notification = new
+            {
+                OrderId = orderId,
+                Success = success,
+                Amount = amount,
+                Balance = balance,
+                Message = message ?? (success ? "Платеж успешно завершен" : "Платеж отклонен"),
+                Timestamp = DateTime.UtcNow
+            };
+            
+            var json = JsonSerializer.Serialize(notification);
+            
+            await hubContext.Clients.Group(orderId.ToString())
+                .SendAsync("PaymentCompleted", json);
+                
+            Console.WriteLine($"💰 SignalR: Отправлено платежное уведомление для заказа {orderId}, успех: {success}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"❌ SignalR: Ошибка отправки платежного уведомления: {ex.Message}");
         }
     }
 
@@ -85,7 +111,9 @@ public class OrderStatusHub : Hub
             OrderStatus.Created => "Заказ успешно создан",
             OrderStatus.PaymentPending => "Ожидается оплата заказа",
             OrderStatus.PaymentFailed => "Оплата заказа не удалась",
+            OrderStatus.WaitingForFunds => "Ожидание пополнения баланса",
             OrderStatus.Finished => "Заказ успешно оплачен",
+            OrderStatus.Cancelled => "Заказ отменен",
             _ => "Статус заказа обновлен"
         };
     }

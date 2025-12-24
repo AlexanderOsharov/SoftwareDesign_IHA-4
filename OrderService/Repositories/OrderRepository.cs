@@ -78,4 +78,12 @@ public class OrderRepository
             throw;
         }
     }
+
+    public async Task<List<Order>> GetOrdersByStatusAsync(OrderStatus status)
+    {
+        return await _context.Orders
+            .Where(o => o.Status == status)
+            .OrderBy(o => o.CreatedAt)
+            .ToListAsync();
+    }
 }
