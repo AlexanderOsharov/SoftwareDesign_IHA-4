@@ -9,6 +9,7 @@ public class SignalRService : IDisposable
     private readonly Dictionary<Guid, HubConnection> _connections = new();
     private readonly NotificationService _notificationService;
     private readonly Guid _currentUserId;
+    private readonly object _lock = new();
     
     public SignalRService(NotificationService notificationService, Guid currentUserId)
     {
@@ -55,8 +56,6 @@ public class SignalRService : IDisposable
             {
                 try
                 {
-                    Console.WriteLine($"📨 Получено уведомление о статусе");
-                    
                     var data = JsonSerializer.Deserialize<JsonElement>(message);
                     
                     string? orderIdStr = data.TryGetProperty("orderId", out var oid) ? oid.GetString() :
@@ -75,12 +74,13 @@ public class SignalRService : IDisposable
                             Type = GetNotificationType(status),
                             Content = GetStatusContent(status, oidGuid, msg),
                             Timestamp = DateTime.Now,
-                            OrderId = orderIdStr
+                            OrderId = orderIdStr,
+                            UserId = _currentUserId.ToString()
                         };
-                        
-                        // Добавляем в историю уведомлений
-                        //_notificationService.AddNotification(_currentUserId, notification);
-                        
+                            
+                        // ✅ Добавляем в историю уведомлений
+                        _notificationService.AddNotification(_currentUserId, notification);
+                            
                         // Выводим в консоль
                         ShowNotificationInConsole(notification, status);
                     }
@@ -91,46 +91,8 @@ public class SignalRService : IDisposable
                 }
             });
             
-            // Обработчик платежей
-            conn.On<string>("PaymentCompleted", (message) =>
-            {
-                try
-                {
-                    Console.WriteLine($"💰 Получено платежное уведомление");
-                    
-                    var data = JsonSerializer.Deserialize<JsonElement>(message);
-                    
-                    string? orderIdStr = data.TryGetProperty("orderId", out var oid) ? oid.GetString() :
-                                        data.TryGetProperty("OrderId", out var Oid) ? Oid.GetString() : null;
-                    
-                    bool success = data.TryGetProperty("success", out var succ) && succ.GetBoolean();
-                    decimal amount = data.TryGetProperty("amount", out var amt) ? amt.GetDecimal() : 0;
-                    decimal balance = data.TryGetProperty("balance", out var bal) ? bal.GetDecimal() : 0;
-                    string? msg = data.TryGetProperty("message", out var m) ? m.GetString() :
-                                 data.TryGetProperty("Message", out var M) ? M.GetString() : "Платеж обработан";
-                    
-                    if (!string.IsNullOrEmpty(orderIdStr) && Guid.TryParse(orderIdStr, out var orderId))
-                    {
-                        var notification = new Notification
-                        {
-                            Type = success ? NotificationType.PaymentSuccess : NotificationType.PaymentFailed,
-                            Content = GetPaymentContent(success, orderId, amount, balance, msg),
-                            Timestamp = DateTime.Now,
-                            OrderId = orderIdStr
-                        };
-                        
-                        // Добавляем в историю уведомлений
-                        //_notificationService.AddNotification(_currentUserId, notification);
-                        
-                        // Выводим в консоль
-                        ShowPaymentInConsole(notification, success);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"❌ Ошибка обработки платежного уведомления: {ex.Message}");
-                }
-            });
+            // Обработчик платежей - УБИРАЕМ его, чтобы не дублировать с OrderStatusChanged
+            // conn.On<string>("PaymentCompleted", (message) => { ... });
             
             _connections[orderId] = conn;
             Console.WriteLine($"✅ Успешно подписались на заказ {orderId}");
@@ -156,7 +118,7 @@ public class SignalRService : IDisposable
         };
     }
     
-    private string GetStatusContent(string status, Guid orderId, string message)
+    private string GetStatusContent(string? status, Guid orderId, string? message)
     {
         var emoji = status?.ToLower() switch
         {
@@ -168,14 +130,17 @@ public class SignalRService : IDisposable
             _ => "🔄"
         };
         
-        return $"{emoji} Статус заказа {orderId} изменен\n📊 Новый статус: {status ?? "Unknown"}\n📝 {message ?? "Сообщение отсутствует"}";
-    }
-    
-    private string GetPaymentContent(bool success, Guid orderId, decimal amount, decimal balance, string? message)
-    {
-        return success 
-            ? $"✅ Платеж успешен!\n📦 Заказ: {orderId}\n💳 Сумма: {amount:F2} ₽\n💰 Новый баланс: {balance:F2} ₽\n📝 {message ?? "Платеж завершен"}"
-            : $"❌ Платеж отклонен!\n📦 Заказ: {orderId}\n💳 Сумма: {amount:F2} ₽\n💰 Текущий баланс: {balance:F2} ₽\n📝 {message ?? "Ошибка платежа"}";
+        var statusText = status?.ToLower() switch
+        {
+            "finished" => "✅ Оплата успешно завершена",
+            "paymentfailed" => "❌ Ошибка оплаты",
+            "waitingforfunds" => "⏳ Ожидание оплаты",
+            "paymentpending" => "💳 Обработка платежа",
+            "created" => "📦 Заказ создан",
+            _ => $"📊 Статус изменен: {status}"
+        };
+        
+        return $"{emoji} {statusText}\n📦 Заказ: {orderId}\n📝 {message ?? "Обновление статуса"}";
     }
     
     private void ShowNotificationInConsole(Notification notification, string status)
@@ -189,13 +154,6 @@ public class SignalRService : IDisposable
         };
         
         Console.WriteLine($"\n🔔 {color}{notification.Content}{ConsoleUI.Reset}");
-        Console.WriteLine($"{ConsoleUI.Gray}⏰ {notification.Timestamp:HH:mm:ss}{ConsoleUI.Reset}\n");
-    }
-    
-    private void ShowPaymentInConsole(Notification notification, bool success)
-    {
-        var color = success ? ConsoleUI.Green : ConsoleUI.Red;
-        Console.WriteLine($"\n{color}{notification.Content}{ConsoleUI.Reset}");
         Console.WriteLine($"{ConsoleUI.Gray}⏰ {notification.Timestamp:HH:mm:ss}{ConsoleUI.Reset}\n");
     }
     
@@ -216,6 +174,5 @@ public class SignalRService : IDisposable
             connection.DisposeAsync();
         }
         _connections.Clear();
-        Console.WriteLine("🔌 SignalRService отключен");
     }
 }

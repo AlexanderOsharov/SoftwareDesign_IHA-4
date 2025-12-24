@@ -1,5 +1,6 @@
 using System.Text;
 using CliClient.Services;
+using CliClient.UI;
 
 namespace CliClient.UI;
 
@@ -15,31 +16,45 @@ public static class ConsoleUI
     public const string Magenta = "\x1b[95m";
     public const string Gray = "\x1b[90m";
     
+    private static DisplaySettings? _currentSettings;
+    
     static ConsoleUI()
     {
         Console.OutputEncoding = Encoding.UTF8;
     }
     
+    public static void SetDisplaySettings(DisplaySettings settings)
+    {
+        _currentSettings = settings;
+    }
+    
     public static void ShowHeader(string title)
     {
         Console.Clear();
-        //var cleanTitle = title.Replace("🛒 ", "").Trim();
-        var titleLength = GetDisplayLength(title);
-        var totalWidth = 58; // Фиксированная ширина
-        var padding = (totalWidth - titleLength - 2) / 2; // 2 для пробелов
         
-        Console.WriteLine($"{Cyan}╔════════════════════════════════════════════════════════╗{Reset}");
-        Console.Write($"{Cyan}║{Reset}");
+        // Применяем настройки цветов
+        var headerColor = _currentSettings?.ColorMode switch
+        {
+            ColorMode.Monochrome => Reset,
+            ColorMode.Simple => Cyan,
+            _ => Cyan // Full
+        };
+        
+        var titleLength = GetDisplayLength(title);
+        var totalWidth = 58;
+        var padding = (totalWidth - titleLength - 2) / 2;
+        
+        Console.WriteLine($"{headerColor}╔════════════════════════════════════════════════════════╗{Reset}");
+        Console.Write($"{headerColor}║{Reset}");
         Console.Write(new string(' ', Math.Max(0, padding)));
         Console.Write($"{title}");
         Console.Write(new string(' ', Math.Max(0, totalWidth - titleLength - padding - 4)));
-        Console.WriteLine($"{Cyan}║{Reset}");
-        Console.WriteLine($"{Cyan}╚════════════════════════════════════════════════════════╝{Reset}");
+        Console.WriteLine($"{headerColor}║{Reset}");
+        Console.WriteLine($"{headerColor}╚════════════════════════════════════════════════════════╝{Reset}");
     }
     
     private static int GetDisplayLength(string text)
     {
-        // Упрощенная логика - считаем только видимые символы
         return text.Length;
     }
     
@@ -50,15 +65,41 @@ public static class ConsoleUI
             Console.WriteLine($"\n{subtitle}\n");
         }
         
+        var menuColor = _currentSettings?.ColorMode switch
+        {
+            ColorMode.Monochrome => Reset,
+            ColorMode.Simple => Blue,
+            _ => Magenta // Full
+        };
+        
         foreach (var item in menuItems)
         {
-            Console.WriteLine($"{Magenta}{item.Key}.{Reset} {item.Value}");
+            Console.WriteLine($"{menuColor}{item.Key}.{Reset} {item.Value}");
         }
     }
     
-    public static void ShowNotification(Notification notification)
+    public static void ShowNotification(Notification notification, DisplaySettings? settings = null)
     {
-        var color = notification.Type switch
+        var useSettings = settings ?? _currentSettings;
+        
+        var color = useSettings?.ColorMode switch
+        {
+            ColorMode.Monochrome => Reset,
+            ColorMode.Simple => GetSimpleColor(notification.Type),
+            _ => GetFullColor(notification.Type) // Full
+        };
+        
+        var icon = (useSettings?.ShowEmojis ?? true) 
+            ? GetNotificationIcon(notification.Type) 
+            : "";
+        
+        Console.WriteLine($"{color}{icon} {notification.Content}{Reset}");
+        Console.WriteLine($"{Gray}⏰ {notification.Timestamp:HH:mm:ss}{Reset}\n");
+    }
+    
+    private static string GetFullColor(NotificationType type)
+    {
+        return type switch
         {
             NotificationType.Error => Red,
             NotificationType.PaymentSuccess => Green,
@@ -68,8 +109,25 @@ public static class ConsoleUI
             NotificationType.BalanceUpdated => Green,
             _ => Yellow
         };
-        
-        var icon = notification.Type switch
+    }
+    
+    private static string GetSimpleColor(NotificationType type)
+    {
+        return type switch
+        {
+            NotificationType.Error => Red,
+            NotificationType.PaymentSuccess => Green,
+            NotificationType.PaymentFailed => Red,
+            NotificationType.OrderCreated => Cyan,
+            NotificationType.StatusChanged => Blue,
+            NotificationType.BalanceUpdated => Green,
+            _ => Yellow
+        };
+    }
+    
+    private static string GetNotificationIcon(NotificationType type)
+    {
+        return type switch
         {
             NotificationType.Error => "❌",
             NotificationType.PaymentSuccess => "✅",
@@ -79,12 +137,9 @@ public static class ConsoleUI
             NotificationType.BalanceUpdated => "💰",
             _ => "ℹ️"
         };
-        
-        Console.WriteLine($"{color}{icon} {notification.Content}{Reset}");
-        Console.WriteLine($"{Gray}⏰ {notification.Timestamp:HH:mm:ss}{Reset}\n");
     }
     
-    public static void ShowNotificationHistory(List<Notification> notifications, string title = "История уведомлений")
+    public static void ShowNotificationHistory(List<Notification> notifications, string title = "История уведомлений", DisplaySettings? settings = null)
     {
         ShowHeader(title);
         
@@ -99,7 +154,7 @@ public static class ConsoleUI
         foreach (var notification in notifications)
         {
             Console.WriteLine($"{Gray}════════════════════════════════════════════════════════{Reset}");
-            ShowNotification(notification);
+            ShowNotification(notification, settings);
         }
         
         Console.WriteLine($"{Gray}════════════════════════════════════════════════════════{Reset}");
@@ -117,14 +172,7 @@ public static class ConsoleUI
         
         foreach (var order in orders)
         {
-            var statusColor = order.Status.ToLower() switch
-            {
-                "created" => Green,
-                "finished" => Green,
-                "paymentpending" => Yellow,
-                "paymentfailed" => Red,
-                _ => Blue
-            };
+            var statusColor = GetOrderStatusColor(order.Status);
             
             Console.WriteLine($"{Cyan}📦 Заказ: {order.Id}{Reset}");
             Console.WriteLine($"   💰 Сумма: {order.Amount:F2} ₽");
@@ -137,9 +185,31 @@ public static class ConsoleUI
             Console.WriteLine();
         }
     }
+    
+    private static string GetOrderStatusColor(string status)
+    {
+        return _currentSettings?.ColorMode switch
+        {
+            ColorMode.Monochrome => Reset,
+            _ => status.ToLower() switch
+            {
+                "finished" => Green,
+                "paymentfailed" => Red,
+                "waitingforfunds" => Yellow,
+                "paymentpending" => Blue,
+                _ => Cyan
+            }
+        };
+    }
 
     public static void ShowOrderProgress(string status)
     {
+        if (!(_currentSettings?.ShowProgressAnimation ?? true))
+        {
+            Console.WriteLine($"\n{Blue}📊 Статус: {status}{Reset}\n");
+            return;
+        }
+        
         var animation = new Dictionary<string, string[]>
         {
             ["Created"] = new[] { "🛒 Создан заказ", "🔄 Обрабатывается", "⏳ Ожидает оплаты" },
@@ -166,22 +236,42 @@ public static class ConsoleUI
     
     public static void ShowError(string message)
     {
-        Console.WriteLine($"{Red}❌ {message}{Reset}");
+        var color = _currentSettings?.ColorMode switch
+        {
+            ColorMode.Monochrome => Reset,
+            _ => Red
+        };
+        Console.WriteLine($"{color}❌ {message}{Reset}");
     }
     
     public static void ShowSuccess(string message)
     {
-        Console.WriteLine($"{Green}✅ {message}{Reset}");
+        var color = _currentSettings?.ColorMode switch
+        {
+            ColorMode.Monochrome => Reset,
+            _ => Green
+        };
+        Console.WriteLine($"{color}✅ {message}{Reset}");
     }
     
     public static void ShowWarning(string message)
     {
-        Console.WriteLine($"{Yellow}⚠️ {message}{Reset}");
+        var color = _currentSettings?.ColorMode switch
+        {
+            ColorMode.Monochrome => Reset,
+            _ => Yellow
+        };
+        Console.WriteLine($"{color}⚠️ {message}{Reset}");
     }
     
     public static void ShowInfo(string message)
     {
-        Console.WriteLine($"{Blue}ℹ️ {message}{Reset}");
+        var color = _currentSettings?.ColorMode switch
+        {
+            ColorMode.Monochrome => Reset,
+            _ => Blue
+        };
+        Console.WriteLine($"{color}ℹ️ {message}{Reset}");
     }
     
     public static void WaitForEnter(string message = "Нажмите Enter для продолжения...")

@@ -21,6 +21,7 @@ public class NotificationViewer
         _userId = userId;
         _settings = settings;
         _apiService = apiService;
+        ConsoleUI.SetDisplaySettings(settings); // Устанавливаем настройки для ConsoleUI
     }
 
     public void ShowNotifications()
@@ -150,7 +151,7 @@ public class NotificationViewer
     private void ShowCard(Notification notification)
     {
         var color = GetNotificationColor(notification.Type);
-        var icon = GetNotificationIcon(notification.Type);
+        var icon = _settings.ShowEmojis ? GetNotificationIcon(notification.Type) : "";
         
         Console.WriteLine($"{color}╔════════════════════════════════════════════════════════╗{ConsoleUI.Reset}");
         Console.WriteLine($"{color}║ {icon} {notification.Type,-20} {notification.Timestamp:HH:mm:ss} ║{ConsoleUI.Reset}");
@@ -207,7 +208,7 @@ public class NotificationViewer
     private void ShowNotification(Notification notification)
     {
         var color = GetNotificationColor(notification.Type);
-        var icon = GetNotificationIcon(notification.Type);
+        var icon = _settings.ShowEmojis ? GetNotificationIcon(notification.Type) : "";
         
         if (_settings.ShowEmojis)
         {
@@ -251,9 +252,6 @@ public class NotificationViewer
 
     private string GetNotificationIcon(NotificationType type)
     {
-        if (!_settings.ShowEmojis)
-            return "";
-            
         return type switch
         {
             NotificationType.Error => "❌",
@@ -268,6 +266,9 @@ public class NotificationViewer
 
     private string GetStatusColor(string status)
     {
+        if (_settings.ColorMode == ColorMode.Monochrome)
+            return ConsoleUI.Reset;
+            
         return status.ToLower() switch
         {
             "finished" => ConsoleUI.Green,

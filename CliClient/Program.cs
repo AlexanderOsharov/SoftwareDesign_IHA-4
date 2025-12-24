@@ -38,11 +38,10 @@ async Task MainLoop()
                 case "3": await ViewBalance(); break;
                 case "4": await ListOrders(); break;
                 case "5": await ViewOrderStatus(); break;
-                case "6": await SubscribeToOrderStatus(); break;
+                case "6": await ManageSubscriptions(); break;
                 case "7": ShowNotificationsMenu(); break;
                 case "8": ChangeUser(); break;
-                case "9": await ManageSubscriptions(); break;
-                case "10": ExportData(); break;
+                case "9": ExportDataMenu(); break;
                 case "0": 
                     Console.WriteLine("👋 До свидания!");
                     return;
@@ -74,12 +73,12 @@ void ShowMainMenu()
             try
             {
                 var response = await apiService.GetAsync<JsonElement>($"/balance/{currentUserId}");
-                if (response.Success)
+                if (response.Success && response.Data.ValueKind == JsonValueKind.Object)
                 {
-                    var data = response.Data!;
-                    if (data.TryGetProperty("balance", out var balanceElement))
+                    var data = response.Data;
+                    if (data.TryGetProperty("balance", out var balanceElement) && balanceElement.ValueKind == JsonValueKind.Number)
                         return balanceElement.GetDecimal();
-                    else if (data.TryGetProperty("Balance", out var balanceUpperElement))
+                    else if (data.TryGetProperty("Balance", out var balanceUpperElement) && balanceUpperElement.ValueKind == JsonValueKind.Number)
                         return balanceUpperElement.GetDecimal();
                 }
             }
@@ -106,16 +105,51 @@ void ShowMainMenu()
         ["3"] = "💰 Просмотреть баланс",
         ["4"] = "📋 Мои заказы",
         ["5"] = "🔍 Статус заказа",
-        ["6"] = "🔔 Подписаться на статус заказа",
-        ["7"] = $"📨 Просмотреть уведомления ({notifications.Count})",
+        ["6"] = "⚙️ Управление подписками",
+        ["7"] = $"📨 Просмотреть уведомления ({notificationService.GetNotifications(currentUserId).Count})",
         ["8"] = "👤 Сменить аккаунт",
-        ["9"] = "⚙️ Управление подписками",
-        ["10"] = "💾 Экспорт данных",
+        ["9"] = "💾 Экспорт данных",
         ["0"] = "🚪 Выход"
     };
     
     ConsoleUI.ShowMenu(menu);
     Console.Write($"{ConsoleUI.Blue}👉 Выбор:{ConsoleUI.Reset} ");
+}
+
+void ExportDataMenu()
+{
+    while (true)
+    {
+        ConsoleUI.ShowHeader("💾 Экспорт данных");
+        
+        var menu = new Dictionary<string, string>
+        {
+            ["1"] = "📨 Экспорт уведомлений",
+            ["2"] = "📋 Экспорт истории заказов",
+            ["0"] = "⬅️ Назад"
+        };
+        
+        ConsoleUI.ShowMenu(menu);
+        Console.Write($"{ConsoleUI.Blue}👉 Выбор:{ConsoleUI.Reset} ");
+        
+        var choice = Console.ReadLine()?.Trim();
+        
+        switch (choice)
+        {
+            case "1":
+                ExportNotifications();
+                break;
+            case "2":
+                ExportOrdersHistory().Wait();
+                break;
+            case "0":
+                return;
+            default:
+                ConsoleUI.ShowWarning("Неверный выбор");
+                ConsoleUI.WaitForEnter();
+                break;
+        }
+    }
 }
 
 async Task CreateOrder()
@@ -146,12 +180,13 @@ async Task CreateOrder()
         {
             Type = NotificationType.Error,
             Content = $"Ошибка создания заказа: {response.Error}",
-            Timestamp = DateTime.Now
+            Timestamp = DateTime.Now,
+            UserId = currentUserId.ToString()
         });
     }
     else
     {
-        var data = response.Data!;
+        var data = response.Data;
         
         if (data.TryGetProperty("orderId", out var orderIdElement) &&
             data.TryGetProperty("status", out var statusElement))
@@ -159,17 +194,15 @@ async Task CreateOrder()
             var orderId = Guid.Parse(orderIdElement.GetString()!);
             var status = statusElement.GetString()!;
             
-            var notification = new Notification
+            // ✅ Добавляем уведомление о создании заказа
+            notificationService.AddNotification(currentUserId, new Notification
             {
                 Type = NotificationType.OrderCreated,
-                Content = $"📦 Заказ {orderId} успешно создан!\n" +
-                         $"💰 Сумма: {amount:F2} ₽\n" +
-                         $"📊 Статус: {status}",
+                Content = $"📦 Заказ {orderId} успешно создан!\n💰 Сумма: {amount:F2} ₽\n📊 Статус: {status}",
                 Timestamp = DateTime.Now,
-                OrderId = orderId.ToString()
-            };
-            
-            notificationService.AddNotification(currentUserId, notification);
+                OrderId = orderId.ToString(),
+                UserId = currentUserId.ToString()
+            });
             
             ConsoleUI.ShowSuccess($"Заказ {orderId} успешно создан!");
             Console.WriteLine($"   💰 Сумма: {amount:F2} ₽");
@@ -184,23 +217,21 @@ async Task CreateOrder()
             }
             
             // ✅ Авто-проверка баланса через 2 секунды
-            _ = Task.Delay(2000).ContinueWith(async _ => 
+            await Task.Delay(2000);
+            try
             {
-                try
+                var balanceResponse = await apiService.GetAsync<JsonElement>($"/balance/{currentUserId}");
+                if (balanceResponse.Success)
                 {
-                    var balanceResponse = await apiService.GetAsync<JsonElement>($"/balance/{currentUserId}");
-                    if (balanceResponse.Success)
+                    var balanceData = balanceResponse.Data;
+                    if (balanceData.TryGetProperty("balance", out var balanceElement))
                     {
-                        var balanceData = balanceResponse.Data!;
-                        if (balanceData.TryGetProperty("balance", out var balanceElement))
-                        {
-                            var newBalance = balanceElement.GetDecimal();
-                            Console.WriteLine($"\n{ConsoleUI.Cyan}💰 Авто-обновление: Баланс {newBalance:F2} ₽{ConsoleUI.Reset}");
-                        }
+                        var newBalance = balanceElement.GetDecimal();
+                        Console.WriteLine($"\n{ConsoleUI.Cyan}💰 Авто-обновление: Баланс {newBalance:F2} ₽{ConsoleUI.Reset}");
                     }
                 }
-                catch { /* Игнорируем ошибки авто-обновления */ }
-            });
+            }
+            catch { /* Игнорируем ошибки авто-обновления */ }
         }
         else
         {
@@ -239,24 +270,26 @@ async Task TopUpBalance()
         {
             Type = NotificationType.Error,
             Content = $"Ошибка пополнения баланса: {response.Error}",
-            Timestamp = DateTime.Now
+            Timestamp = DateTime.Now,
+            UserId = currentUserId.ToString()
         });
     }
     else
     {
-        var data = response.Data!;
+        var data = response.Data;
         decimal newBalance = amount;
         
-        if (data.TryGetProperty("balance", out var balanceElement))
+        if (data.TryGetProperty("balance", out var balanceElement) && balanceElement.ValueKind == JsonValueKind.Number)
             newBalance = balanceElement.GetDecimal();
-        else if (data.TryGetProperty("Balance", out var balanceUpperElement))
+        else if (data.TryGetProperty("Balance", out var balanceUpperElement) && balanceUpperElement.ValueKind == JsonValueKind.Number)
             newBalance = balanceUpperElement.GetDecimal();
         
         var notification = new Notification
         {
             Type = NotificationType.BalanceUpdated,
             Content = $"✅ Баланс успешно пополнен на {amount:F2} ₽\n💰 Новый баланс: {newBalance:F2} ₽",
-            Timestamp = DateTime.Now
+            Timestamp = DateTime.Now,
+            UserId = currentUserId.ToString()
         };
         
         notificationService.AddNotification(currentUserId, notification);
@@ -345,8 +378,92 @@ async Task ListOrders()
         }
     }
     
-    ConsoleUI.ShowOrders(orders);
-    ConsoleUI.WaitForEnter();
+    // ✅ ДОБАВИЛИ выбор режима отображения заказов
+    var settingsService = new DisplaySettingsService();
+    var settings = settingsService.Settings;
+    
+    if (settings.ShowAsCards && orders.Any())
+    {
+        ShowOrdersAsCards(orders);
+    }
+    else
+    {
+        ConsoleUI.ShowOrders(orders);
+        ConsoleUI.WaitForEnter();
+    }
+}
+
+void ShowOrdersAsCards(List<OrderInfo> orders)
+{
+    int currentIndex = 0;
+    
+    while (true)
+    {
+        Console.Clear();
+        ConsoleUI.ShowHeader($"📦 Мои заказы ({currentIndex + 1}/{orders.Count})");
+        
+        var order = orders[currentIndex];
+        ShowOrderCard(order);
+        
+        Console.WriteLine($"\n{ConsoleUI.Gray}← [A] Предыдущее • [D] Следующее • [Q] Выйти • [L] Список{ConsoleUI.Reset}");
+        Console.Write($"{ConsoleUI.Blue}👉 Выбор:{ConsoleUI.Reset} ");
+        
+        var key = Console.ReadKey(true).Key;
+        
+        switch (key)
+        {
+            case ConsoleKey.A:
+            case ConsoleKey.LeftArrow:
+                currentIndex = Math.Max(0, currentIndex - 1);
+                break;
+                
+            case ConsoleKey.D:
+            case ConsoleKey.RightArrow:
+                currentIndex = Math.Min(orders.Count - 1, currentIndex + 1);
+                break;
+                
+            case ConsoleKey.L:
+                var settingsService = new DisplaySettingsService();
+                settingsService.Settings.ShowAsCards = false;
+                settingsService.SaveSettings();
+                ConsoleUI.ShowOrders(orders);
+                ConsoleUI.WaitForEnter();
+                return;
+                
+            case ConsoleKey.Q:
+            case ConsoleKey.Escape:
+                return;
+                
+            default:
+                Console.WriteLine("\nℹ️ Используйте A/D для навигации, Q для выхода");
+                Thread.Sleep(1000);
+                break;
+        }
+    }
+}
+
+void ShowOrderCard(OrderInfo order)
+{
+    var statusColor = order.Status.ToLower() switch
+    {
+        "finished" => ConsoleUI.Green,
+        "paymentfailed" => ConsoleUI.Red,
+        "waitingforfunds" => ConsoleUI.Yellow,
+        "paymentpending" => ConsoleUI.Blue,
+        _ => ConsoleUI.Cyan
+    };
+    
+    Console.WriteLine($"{ConsoleUI.Cyan}╔════════════════════════════════════════════════════════╗{ConsoleUI.Reset}");
+    Console.WriteLine($"{ConsoleUI.Cyan}║ 📦 Заказ: {order.Id,-42} ║{ConsoleUI.Reset}");
+    Console.WriteLine($"{ConsoleUI.Cyan}╠════════════════════════════════════════════════════════╣{ConsoleUI.Reset}");
+    Console.WriteLine($"{ConsoleUI.Cyan}║ 💰 Сумма: {order.Amount:F2} ₽{ConsoleUI.Reset, -39}");
+    Console.WriteLine($"{ConsoleUI.Cyan}║ 📊 Статус: {statusColor}{order.Status,-38}{ConsoleUI.Cyan} ║{ConsoleUI.Reset}");
+    Console.WriteLine($"{ConsoleUI.Cyan}║ 📅 Создан: {order.CreatedAt:dd.MM.yyyy HH:mm:ss,-31} ║{ConsoleUI.Reset}");
+    if (order.UpdatedAt.HasValue)
+    {
+        Console.WriteLine($"{ConsoleUI.Cyan}║ 🔄 Обновлен: {order.UpdatedAt.Value:dd.MM.yyyy HH:mm:ss,-27} ║{ConsoleUI.Reset}");
+    }
+    Console.WriteLine($"{ConsoleUI.Cyan}╚════════════════════════════════════════════════════════╝{ConsoleUI.Reset}");
 }
 
 async Task ViewOrderStatus()
@@ -402,36 +519,6 @@ async Task ViewOrderStatus()
         {
             ConsoleUI.ShowError($"Ошибка парсинга ответа: {ex.Message}");
         }
-    }
-    
-    ConsoleUI.WaitForEnter();
-}
-
-async Task SubscribeToOrderStatus()
-{
-    ConsoleUI.ShowHeader("Подписка на статус заказа");
-    
-    Console.Write($"{ConsoleUI.Green}🔍 ID заказа:{ConsoleUI.Reset} ");
-    if (!inputService.TryParseGuid(Console.ReadLine(), out var orderId, "ID заказа"))
-    {
-        ConsoleUI.WaitForEnter();
-        return;
-    }
-    
-    using var loader = new Loader("Подключаюсь...");
-    
-    var success = await signalRService.SubscribeToOrderAsync(orderId);
-    
-    loader.Stop();
-    
-    if (success)
-    {
-        ConsoleUI.ShowSuccess($"Успешно подписались на обновления заказа {orderId}");
-        Console.WriteLine($"{ConsoleUI.Yellow}ℹ️ Вы получите push-уведомления при изменении статуса{ConsoleUI.Reset}");
-    }
-    else
-    {
-        ConsoleUI.ShowError($"Не удалось подключиться к серверу уведомлений");
     }
     
     ConsoleUI.WaitForEnter();
@@ -501,41 +588,21 @@ void ShowNotificationsMenu()
         }
     }
 }
-/*
-void ShowFilteredNotifications()
-{
-    var filter = new NotificationFilter();
-    
-    Console.WriteLine("\nФильтрация уведомлений:");
-    
-    Console.Write("ID заказа (Enter - пропустить): ");
-    var orderId = Console.ReadLine()?.Trim();
-    if (!string.IsNullOrEmpty(orderId)) filter.OrderId = orderId;
-    
-    Console.Write("Текст для поиска (Enter - пропустить): ");
-    var searchText = Console.ReadLine()?.Trim();
-    if (!string.IsNullOrEmpty(searchText)) filter.SearchText = searchText;
-    
-    Console.WriteLine("\nСортировка:");
-    Console.WriteLine("1. Сначала новые");
-    Console.WriteLine("2. Сначала старые");
-    Console.WriteLine("3. По типу");
-    var sortChoice = Console.ReadLine()?.Trim();
-    filter.SortBy = sortChoice switch
-    {
-        "2" => SortBy.DateAscending,
-        "3" => SortBy.Type,
-        _ => SortBy.DateDescending
-    };
-    
-    var notifications = notificationService.GetNotifications(currentUserId, filter);
-    ConsoleUI.ShowNotificationHistory(notifications, "Отфильтрованные уведомления");
-    ConsoleUI.WaitForEnter();
-}
-*/
+
 void ExportNotifications()
 {
-    Console.Write("Введите путь для сохранения файла (например: notifications.json): ");
+    ConsoleUI.ShowHeader("📨 Экспорт уведомлений");
+    
+    var notifications = notificationService.GetNotifications(currentUserId);
+    
+    if (!notifications.Any())
+    {
+        ConsoleUI.ShowInfo("ℹ️ Нет уведомлений для экспорта");
+        ConsoleUI.WaitForEnter();
+        return;
+    }
+    
+    Console.Write($"{ConsoleUI.Green}📝 Введите имя файла (Enter для автоимени):{ConsoleUI.Reset} ");
     var filePath = Console.ReadLine()?.Trim();
     
     if (string.IsNullOrEmpty(filePath))
@@ -546,11 +613,11 @@ void ExportNotifications()
     try
     {
         notificationService.ExportToFile(currentUserId, filePath);
-        ConsoleUI.ShowSuccess($"Уведомления экспортированы в файл: {filePath}");
+        ConsoleUI.ShowSuccess($"✅ Уведомления экспортированы в файл: {filePath}");
     }
     catch (Exception ex)
     {
-        ConsoleUI.ShowError($"Ошибка экспорта: {ex.Message}");
+        ConsoleUI.ShowError($"❌ Ошибка экспорта: {ex.Message}");
     }
     
     ConsoleUI.WaitForEnter();
@@ -712,29 +779,6 @@ async Task CheckAllSubscriptionsAsync(List<Guid> subscriptions)
     ConsoleUI.WaitForEnter();
 }
 
-/*
-void ShowActiveSubscriptions(List<SubscriptionInfo> subscriptions)
-{
-    if (!subscriptions.Any())
-    {
-        ConsoleUI.ShowInfo("ℹ️ Активных подписок нет");
-        ConsoleUI.WaitForEnter();
-        return;
-    }
-    
-    ConsoleUI.ShowHeader("Активные подписки");
-    
-    foreach (var sub in subscriptions)
-    {
-        Console.WriteLine($"{ConsoleUI.Cyan}📦 Заказ: {sub.OrderId}{ConsoleUI.Reset}");
-        Console.WriteLine($"   📅 Подписано: {sub.SubscribedAt:dd.MM.yyyy HH:mm:ss}");
-        Console.WriteLine($"   ⏱️ Длительность: {(DateTime.Now - sub.SubscribedAt):hh\\:mm\\:ss}");
-        Console.WriteLine();
-    }
-    
-    ConsoleUI.WaitForEnter();
-}*/
-
 async Task SubscribeToNewOrder()
 {
     ConsoleUI.ShowHeader("Подписка на новый заказ");
@@ -791,71 +835,7 @@ async Task SubscribeToNewOrder()
     
     ConsoleUI.WaitForEnter();
 }
-/*
-async Task ShowSubscriptionsWithInfo(List<Guid> subscriptions)
-{
-    if (!subscriptions.Any())
-    {
-        ConsoleUI.ShowInfo("ℹ️ Активных подписок нет");
-        return;
-    }
-    
-    ConsoleUI.ShowHeader("Мои подписки");
-    
-    foreach (var orderId in subscriptions)
-    {
-        Console.Write($"{ConsoleUI.Cyan}📦 Заказ: {orderId}");
-        
-        try
-        {
-            var response = await apiService.GetAsync<JsonElement>($"/orders/{orderId}");
-            if (response.Success)
-            {
-                var data = response.Data!;
-                if (data.TryGetProperty("status", out var status))
-                {
-                    var statusStr = status.GetString()!;
-                    var color = GetStatusColor(statusStr);
-                    Console.WriteLine($" - {color}{statusStr}{ConsoleUI.Reset}");
-                    
-                    if (data.TryGetProperty("amount", out var amount))
-                    {
-                        Console.WriteLine($"   💰 Сумма: {amount.GetDecimal():F2} ₽");
-                    }
-                    
-                    if (data.TryGetProperty("createdAt", out var createdAt))
-                    {
-                        Console.WriteLine($"   📅 Создан: {DateTime.Parse(createdAt.GetString()!):dd.MM.yyyy HH:mm}");
-                    }
-                }
-            }
-            else
-            {
-                Console.WriteLine($" - {ConsoleUI.Red}❌ НЕ НАЙДЕН{ConsoleUI.Reset}");
-            }
-        }
-        catch
-        {
-            Console.WriteLine($" - {ConsoleUI.Yellow}⚠️ ОШИБКА ПРОВЕРКИ{ConsoleUI.Reset}");
-        }
-        
-        Console.WriteLine();
-    }
-}
-*/
-/*
-string GetStatusColor(string status)
-{
-    return status.ToLower() switch
-    {
-        "finished" => ConsoleUI.Green,
-        "paymentfailed" => ConsoleUI.Red,
-        "waitingforfunds" => ConsoleUI.Yellow,
-        "paymentpending" => ConsoleUI.Blue,
-        _ => ConsoleUI.Cyan
-    };
-}
-*/
+
 async Task UnsubscribeFromOrder()
 {
     ConsoleUI.ShowHeader("Отписка от заказа");
@@ -880,7 +860,7 @@ void ExportData()
     var menu = new Dictionary<string, string>
     {
         ["1"] = "Экспорт уведомлений",
-        ["2"] = "Экспорт истории операций",
+        ["2"] = "Экспорт истории заказов",
         ["0"] = "Назад"
     };
     
@@ -895,8 +875,7 @@ void ExportData()
             ExportNotifications();
             break;
         case "2":
-            ConsoleUI.ShowInfo("Функция в разработке");
-            ConsoleUI.WaitForEnter();
+            ExportOrdersHistory();
             break;
         case "0":
             return;
@@ -905,6 +884,79 @@ void ExportData()
             ConsoleUI.WaitForEnter();
             break;
     }
+}
+
+async Task ExportOrdersHistory()
+{
+    ConsoleUI.ShowHeader("📋 Экспорт истории заказов");
+    
+    Console.Write($"{ConsoleUI.Green}📝 Введите имя файла (Enter для автоимени):{ConsoleUI.Reset} ");
+    var fileName = Console.ReadLine()?.Trim();
+    
+    if (string.IsNullOrEmpty(fileName))
+    {
+        fileName = $"orders_{currentUserId}_{DateTime.Now:yyyyMMdd_HHmmss}.json";
+    }
+    else if (!fileName.EndsWith(".json"))
+    {
+        fileName += ".json";
+    }
+    
+    using var loader = new Loader("Загружаю историю заказов...");
+    
+    var response = await apiService.GetAsync<JsonElement>($"/orders?userId={currentUserId}");
+    
+    loader.Stop();
+    
+    if (!response.Success)
+    {
+        ConsoleUI.ShowError($"❌ Ошибка получения заказов: {response.Error}");
+        ConsoleUI.WaitForEnter();
+        return;
+    }
+    
+    try
+    {
+        int totalCount = 0;
+        object? ordersData = null;
+        
+        if (response.Success && response.Data.ValueKind == JsonValueKind.Array)
+        {
+            totalCount = response.Data.GetArrayLength();
+            ordersData = response.Data;
+        }
+        
+        var exportData = new
+        {
+            UserId = currentUserId,
+            ExportDate = DateTime.Now,
+            TotalCount = totalCount,
+            Orders = ordersData
+        };
+        
+        var json = JsonSerializer.Serialize(exportData, new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        });
+        
+        // Для Docker контейнера используем абсолютный путь
+        if (!Path.IsPathRooted(fileName))
+        {
+            var exportDir = "/app/export";
+            Directory.CreateDirectory(exportDir);
+            fileName = Path.Combine(exportDir, fileName);
+        }
+        
+        File.WriteAllText(fileName, json);
+        ConsoleUI.ShowSuccess($"✅ История заказов экспортирована в {fileName}");
+    }
+    catch (Exception ex)
+    {
+        ConsoleUI.ShowError($"❌ Ошибка экспорта: {ex.Message}");
+    }
+    
+    ConsoleUI.WaitForEnter();
 }
 
 void ShowDisplaySettings()
@@ -921,6 +973,7 @@ void ShowDisplaySettings()
         Console.WriteLine($"🔄 Авто-обновление баланса: {(settings.AutoRefreshBalance ? "Вкл" : "Выкл")}");
         Console.WriteLine($"🔔 Звук уведомлений: {(settings.NotificationSound ? "Вкл" : "Выкл")}");
         Console.WriteLine($"📊 Показывать прогресс: {(settings.ShowProgressAnimation ? "Вкл" : "Выкл")}");
+        Console.WriteLine($"🎴 Режим карточек: {(settings.ShowAsCards ? "Вкл" : "Выкл")}");
         Console.WriteLine();
         
         Console.WriteLine("1. Переключить эмодзи");
@@ -928,7 +981,8 @@ void ShowDisplaySettings()
         Console.WriteLine("3. Переключить авто-обновление баланса");
         Console.WriteLine("4. Переключить звук уведомлений");
         Console.WriteLine("5. Переключить показ прогресса");
-        Console.WriteLine("6. Сохранить и выйти");
+        Console.WriteLine("6. Переключить режим карточек");
+        Console.WriteLine("7. Сохранить и выйти");
         Console.WriteLine("0. Выйти без сохранения");
         
         Console.Write($"{ConsoleUI.Blue}👉 Выбор:{ConsoleUI.Reset} ");
@@ -962,6 +1016,10 @@ void ShowDisplaySettings()
                 ConsoleUI.ShowSuccess($"Показ прогресса {(settings.ShowProgressAnimation ? "включен" : "выключен")}");
                 break;
             case "6":
+                settings.ShowAsCards = !settings.ShowAsCards;
+                ConsoleUI.ShowSuccess($"Режим карточек {(settings.ShowAsCards ? "включен" : "выключен")}");
+                break;
+            case "7":
                 settingsService.SaveSettings();
                 ConsoleUI.ShowSuccess("Настройки сохранены");
                 return;

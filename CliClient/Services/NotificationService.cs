@@ -5,22 +5,36 @@ namespace CliClient.Services;
 public class NotificationService
 {
     private readonly Dictionary<Guid, List<Notification>> _userNotifications = new();
+    private readonly object _lock = new();
     
     public void AddNotification(Guid userId, Notification notification)
     {
-        if (!_userNotifications.ContainsKey(userId))
+        lock (_lock)
         {
-            _userNotifications[userId] = new List<Notification>();
-        }
-        
-        _userNotifications[userId].Add(notification);
-        
-        // Ограничиваем историю 1000 уведомлений
-        if (_userNotifications[userId].Count > 1000)
-        {
-            _userNotifications[userId] = _userNotifications[userId]
-                .TakeLast(1000)
-                .ToList();
+            if (!_userNotifications.ContainsKey(userId))
+            {
+                _userNotifications[userId] = new List<Notification>();
+            }
+            
+            // Проверяем, нет ли дубликатов (по ID или содержанию)
+            var existing = _userNotifications[userId]
+                .FirstOrDefault(n => 
+                    n.Id == notification.Id || 
+                    (n.Content == notification.Content && 
+                     n.Timestamp.ToString("yyyyMMddHHmm") == notification.Timestamp.ToString("yyyyMMddHHmm")));
+            
+            if (existing == null)
+            {
+                _userNotifications[userId].Add(notification);
+                
+                // Ограничиваем историю 1000 уведомлений
+                if (_userNotifications[userId].Count > 1000)
+                {
+                    _userNotifications[userId] = _userNotifications[userId]
+                        .TakeLast(1000)
+                        .ToList();
+                }
+            }
         }
     }
     
