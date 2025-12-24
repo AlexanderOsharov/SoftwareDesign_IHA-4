@@ -70,7 +70,7 @@ public class OrderStatusHub : Hub
         }
     }
 
-    // 🔥 ДОБАВЛЯЕМ: Метод для отправки платежных уведомлений
+    // Метод для отправки платежных уведомлений
     public static async Task NotifyPaymentCompleted(
         IHubContext<OrderStatusHub> hubContext,
         Guid orderId,

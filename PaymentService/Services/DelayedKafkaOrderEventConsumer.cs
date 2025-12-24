@@ -161,7 +161,7 @@ public class DelayedKafkaOrderEventConsumer : BackgroundService
                     account = new Account 
                     { 
                         UserId = userId, 
-                        Balance = 1000m, // НАЧАЛЬНЫЙ БАЛАНС ПО ТЗ
+                        Balance = 1000m,
                         CreatedAt = DateTime.UtcNow 
                     };
                     dbContext.Accounts.Add(account);

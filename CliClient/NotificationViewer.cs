@@ -21,7 +21,7 @@ public class NotificationViewer
         _userId = userId;
         _settings = settings;
         _apiService = apiService;
-        ConsoleUI.SetDisplaySettings(settings); // Устанавливаем настройки для ConsoleUI
+        ConsoleUI.SetDisplaySettings(settings);
     }
 
     public void ShowNotifications()
@@ -45,6 +45,41 @@ public class NotificationViewer
         }
     }
 
+    private void ShowNotification(Notification notification)
+    {
+        var color = GetNotificationColor(notification.Type);
+        var icon = _settings.ShowEmojis ? GetNotificationIcon(notification.Type) : "";
+    
+        // Применяем настройки эмодзи
+        var content = _settings.ShowEmojis 
+            ? notification.Content 
+            : RemoveEmojis(notification.Content);
+    
+        Console.WriteLine($"{color}{icon} {content}{ConsoleUI.Reset}");
+        Console.WriteLine($"{ConsoleUI.Gray}⏰ {notification.Timestamp:HH:mm:ss}{ConsoleUI.Reset}\n");
+    }
+
+    private string RemoveEmojis(string text)
+    {
+        return text
+            .Replace("✅", "[Успех]")
+            .Replace("❌", "[Ошибка]")
+            .Replace("📦", "[Заказ]")
+            .Replace("💰", "[Сумма]")
+            .Replace("📊", "[Статус]")
+            .Replace("⏳", "[Ожидание]")
+            .Replace("💳", "[Платеж]")
+            .Replace("🔄", "[Обновление]")
+            .Replace("🔔", "[Уведомление]")
+            .Replace("👤", "[Пользователь]")
+            .Replace("⚠️", "[Внимание]")
+            .Replace("ℹ️", "[Инфо]")
+            .Replace("🎉", "[Завершено]")
+            .Replace("➕", "[Пополнение]")
+            .Replace("➖", "[Списание]")
+            .Replace("🚫", "[Отменено]");
+    }
+
     private void ShowAsList(List<Notification> notifications)
     {
         ConsoleUI.ShowHeader("📨 Уведомления (список)");
@@ -52,18 +87,18 @@ public class NotificationViewer
         
         foreach (var notification in notifications)
         {
-            Console.WriteLine($"{ConsoleUI.Gray}════════════════════════════════════════════════════════{ConsoleUI.Reset}");
+            Console.WriteLine($"{ConsoleUI.Gray}═══════════════════════════════════════════════════════════════{ConsoleUI.Reset}");
             ShowNotification(notification);
         }
         
-        Console.WriteLine($"{ConsoleUI.Gray}════════════════════════════════════════════════════════{ConsoleUI.Reset}");
+        Console.WriteLine($"{ConsoleUI.Gray}═══════════════════════════════════════════════════════════════{ConsoleUI.Reset}");
         
         ShowListActions(notifications);
     }
 
     private void ShowListActions(List<Notification> notifications)
     {
-        Console.WriteLine($"\n{ConsoleUI.Gray}[F] Фильтр • [E] Экспорт • [C] Карточки • [Enter] Назад{ConsoleUI.Reset}");
+        Console.WriteLine($"\n{ConsoleUI.Gray}[F] Фильтр • [E] Экспорт • [C] Карточки • [S] Статистика • [Enter] Назад{ConsoleUI.Reset}");
         Console.Write($"{ConsoleUI.Blue}👉 Выбор:{ConsoleUI.Reset} ");
         
         var key = Console.ReadKey(true).Key;
@@ -80,6 +115,9 @@ public class NotificationViewer
                 _settings.ShowAsCards = true;
                 SaveSettings();
                 ShowAsCards(notifications);
+                break;
+            case ConsoleKey.S:
+                ShowNotificationStats(notifications);
                 break;
             case ConsoleKey.Enter:
             case ConsoleKey.Escape:
@@ -103,7 +141,7 @@ public class NotificationViewer
             var notification = notifications[currentIndex];
             ShowCard(notification);
             
-            Console.WriteLine($"\n{ConsoleUI.Gray}← [A] Предыдущее • [D] Следующее • [Q] Выйти • [E] Экспорт • [F] Фильтр • [L] Список{ConsoleUI.Reset}");
+            Console.WriteLine($"\n{ConsoleUI.Gray}← [A] Предыдущее • [D] Следующее • [Q] Выйти • [E] Экспорт • [F] Фильтр • [L] Список • [S] Статус заказа{ConsoleUI.Reset}");
             Console.Write($"{ConsoleUI.Blue}👉 Выбор:{ConsoleUI.Reset} ");
             
             var key = Console.ReadKey(true).Key;
@@ -136,6 +174,18 @@ public class NotificationViewer
                     ShowAsList(notifications);
                     return;
                     
+                case ConsoleKey.S:
+                    if (!string.IsNullOrEmpty(notification.OrderId))
+                    {
+                        ShowOrderStatus(notification.OrderId);
+                    }
+                    else
+                    {
+                        Console.WriteLine("\nℹ️ У этого уведомления нет связанного заказа");
+                        Thread.Sleep(1500);
+                    }
+                    break;
+                    
                 case ConsoleKey.Q:
                 case ConsoleKey.Escape:
                     return;
@@ -153,25 +203,50 @@ public class NotificationViewer
         var color = GetNotificationColor(notification.Type);
         var icon = _settings.ShowEmojis ? GetNotificationIcon(notification.Type) : "";
         
-        Console.WriteLine($"{color}╔════════════════════════════════════════════════════════╗{ConsoleUI.Reset}");
-        Console.WriteLine($"{color}║ {icon} {notification.Type,-20} {notification.Timestamp:HH:mm:ss} ║{ConsoleUI.Reset}");
-        Console.WriteLine($"{color}╠════════════════════════════════════════════════════════╣{ConsoleUI.Reset}");
+        const int boxWidth = 56;
         
+        int GetVisibleLength(string text)
+        {
+            var clean = System.Text.RegularExpressions.Regex.Replace(
+                text, 
+                @"\x1b\[[0-9;]*m", 
+                "");
+            return clean.Length;
+        }
+        
+        // Верхняя рамка
+        Console.WriteLine($"{color}╔══════════════════════════════════════════════════════════╗{ConsoleUI.Reset}");
+        
+        // Заголовок с типом и временем
+        var headerText = $"{icon} {GetNotificationTitle(notification.Type)} {notification.Timestamp:HH:mm:ss}";
+        var headerVisibleLength = GetVisibleLength(headerText);
+        var headerPadding = boxWidth - headerVisibleLength;
+        
+        Console.WriteLine($"{color}║ {headerText}{new string(' ', Math.Max(0, headerPadding))} ║{ConsoleUI.Reset}");
+        Console.WriteLine($"{color}╠══════════════════════════════════════════════════════════╣{ConsoleUI.Reset}");
+        
+        // Содержимое
         var lines = notification.Content.Split('\n');
         foreach (var line in lines)
         {
-            if (line.Length > 54)
+            var cleanLine = _settings.ShowEmojis ? line : RemoveEmojis(line);
+            var visibleLength = GetVisibleLength(cleanLine);
+            
+            if (visibleLength > boxWidth)
             {
                 // Разбиваем длинные строки
-                for (int i = 0; i < line.Length; i += 54)
+                for (int i = 0; i < cleanLine.Length; i += boxWidth)
                 {
-                    var part = line.Substring(i, Math.Min(54, line.Length - i));
-                    Console.WriteLine($"{color}║ {part,-54} ║{ConsoleUI.Reset}");
+                    var part = cleanLine.Substring(i, Math.Min(boxWidth, cleanLine.Length - i));
+                    var partVisibleLength = GetVisibleLength(part);
+                    var partPadding = boxWidth - partVisibleLength;
+                    Console.WriteLine($"{color}║ {part}{new string(' ', Math.Max(0, partPadding))} ║{ConsoleUI.Reset}");
                 }
             }
             else
             {
-                Console.WriteLine($"{color}║ {line,-54} ║{ConsoleUI.Reset}");
+                var padding = boxWidth - visibleLength;
+                Console.WriteLine($"{color}║ {cleanLine}{new string(' ', Math.Max(0, padding))} ║{ConsoleUI.Reset}");
             }
         }
         
@@ -192,45 +267,30 @@ public class NotificationViewer
                         {
                             var statusStr = status.GetString()!;
                             var statusColor = GetStatusColor(statusStr);
-                            Console.WriteLine($"{color}║ 📦 Статус заказа: {statusColor}{statusStr,-38}{color} ║{ConsoleUI.Reset}");
+                            var statusVisibleLength = GetVisibleLength($"📦 Статус заказа: {statusStr}");
+                            var statusPadding = boxWidth - statusVisibleLength;
+                            Console.WriteLine($"{color}║ 📦 Статус заказа: {statusColor}{statusStr}{color}{new string(' ', Math.Max(0, statusPadding))} ║{ConsoleUI.Reset}");
+                        }
+                        
+                        if (data.TryGetProperty("amount", out var amount))
+                        {
+                            var amountStr = $"💰 Сумма заказа: {amount.GetDecimal():F2} ₽";
+                            var amountVisibleLength = GetVisibleLength(amountStr);
+                            var amountPadding = boxWidth - amountVisibleLength;
+                            Console.WriteLine($"{color}║ {amountStr}{new string(' ', Math.Max(0, amountPadding))} ║{ConsoleUI.Reset}");
                         }
                     }
                 }
                 catch { /* Игнорируем ошибки */ }
             }
             
-            Console.WriteLine($"{color}║ 📦 ID заказа: {notification.OrderId,-39} ║{ConsoleUI.Reset}");
+            var orderIdText = $"📦 ID заказа: {notification.OrderId}";
+            var orderIdVisibleLength = GetVisibleLength(orderIdText);
+            var orderIdPadding = boxWidth - orderIdVisibleLength;
+            Console.WriteLine($"{color}║ {orderIdText}{new string(' ', Math.Max(0, orderIdPadding))} ║{ConsoleUI.Reset}");
         }
         
-        Console.WriteLine($"{color}╚════════════════════════════════════════════════════════╝{ConsoleUI.Reset}");
-    }
-
-    private void ShowNotification(Notification notification)
-    {
-        var color = GetNotificationColor(notification.Type);
-        var icon = _settings.ShowEmojis ? GetNotificationIcon(notification.Type) : "";
-        
-        if (_settings.ShowEmojis)
-        {
-            Console.WriteLine($"{color}{icon} {notification.Content}{ConsoleUI.Reset}");
-        }
-        else
-        {
-            // Без эмодзи
-            var cleanContent = notification.Content
-                .Replace("📦", "[Заказ]")
-                .Replace("💰", "[Сумма]")
-                .Replace("📊", "[Статус]")
-                .Replace("✅", "[Успех]")
-                .Replace("❌", "[Ошибка]")
-                .Replace("⏳", "[Ожидание]")
-                .Replace("💳", "[Платеж]")
-                .Replace("🔄", "[Обновление]");
-                
-            Console.WriteLine($"{color}{cleanContent}{ConsoleUI.Reset}");
-        }
-        
-        Console.WriteLine($"{ConsoleUI.Gray}⏰ {notification.Timestamp:HH:mm:ss}{ConsoleUI.Reset}\n");
+        Console.WriteLine($"{color}╚══════════════════════════════════════════════════════════╝{ConsoleUI.Reset}");
     }
 
     private string GetNotificationColor(NotificationType type)
@@ -246,6 +306,8 @@ public class NotificationViewer
             NotificationType.OrderCreated => ConsoleUI.Cyan,
             NotificationType.StatusChanged => ConsoleUI.Blue,
             NotificationType.BalanceUpdated => ConsoleUI.Green,
+            NotificationType.PaymentProcessing => ConsoleUI.Yellow,
+            NotificationType.OrderCompleted => ConsoleUI.Green,
             _ => ConsoleUI.Yellow
         };
     }
@@ -260,7 +322,27 @@ public class NotificationViewer
             NotificationType.OrderCreated => "📦",
             NotificationType.StatusChanged => "🔄",
             NotificationType.BalanceUpdated => "💰",
+            NotificationType.PaymentProcessing => "⏳",
+            NotificationType.PaymentCompleted => "✅",
+            NotificationType.OrderCompleted => "🎉",
             _ => "ℹ️"
+        };
+    }
+
+    private string GetNotificationTitle(NotificationType type)
+    {
+        return type switch
+        {
+            NotificationType.Error => "Ошибка",
+            NotificationType.PaymentSuccess => "Успешный платеж",
+            NotificationType.PaymentFailed => "Ошибка платежа",
+            NotificationType.OrderCreated => "Создание заказа",
+            NotificationType.StatusChanged => "Изменение статуса",
+            NotificationType.BalanceUpdated => "Обновление баланса",
+            NotificationType.PaymentProcessing => "Обработка платежа",
+            NotificationType.PaymentCompleted => "Платеж подтвержден",
+            NotificationType.OrderCompleted => "Заказ завершен",
+            _ => "Уведомление"
         };
     }
 
@@ -271,55 +353,145 @@ public class NotificationViewer
             
         return status.ToLower() switch
         {
-            "finished" => ConsoleUI.Green,
+            "finished" or "completed" => ConsoleUI.Green,
             "paymentfailed" => ConsoleUI.Red,
-            "waitingforfunds" => ConsoleUI.Yellow,
-            "paymentpending" => ConsoleUI.Blue,
-            _ => ConsoleUI.Cyan
+            "waitingforfunds" or "paymentpending" or "processing" => ConsoleUI.Yellow,
+            "created" => ConsoleUI.Cyan,
+            _ => ConsoleUI.Blue
         };
     }
 
     public void ShowFilteredNotifications()
     {
         ConsoleUI.ShowHeader("Фильтр уведомлений");
-        
+
         var filter = new NotificationFilter();
-        
-        Console.WriteLine("Тип уведомления:");
-        Console.WriteLine("1. Все");
-        Console.WriteLine("2. Создание заказа");
-        Console.WriteLine("3. Успешный платеж");
-        Console.WriteLine("4. Ошибка платежа");
-        Console.WriteLine("5. Обновление баланса");
-        Console.WriteLine("6. Изменение статуса");
-        Console.Write("Выберите тип: ");
-        
-        var typeChoice = Console.ReadLine();
-        filter.Type = typeChoice switch
+
+        Console.WriteLine("Категория уведомления:");
+        Console.WriteLine("1. Все категории");
+        Console.WriteLine("2. Заказы (📦)");
+        Console.WriteLine("3. Платежи (💳)");
+        Console.WriteLine("4. Баланс (💰)");
+        Console.WriteLine("5. Статусы (📊)");
+        Console.WriteLine("6. Ошибки (❌)");
+        Console.Write("Выберите категорию: ");
+
+        var categoryChoice = Console.ReadLine();
+        filter.Category = categoryChoice switch
         {
-            "2" => NotificationType.OrderCreated,
-            "3" => NotificationType.PaymentSuccess,
-            "4" => NotificationType.PaymentFailed,
-            "5" => NotificationType.BalanceUpdated,
-            "6" => NotificationType.StatusChanged,
+            "2" => NotificationCategory.Orders,
+            "3" => NotificationCategory.Payments,
+            "4" => NotificationCategory.Balance,
+            "5" => NotificationCategory.Status,
+            "6" => NotificationCategory.Errors,
             _ => null
         };
-        
+
+        if (filter.Category == null)
+        {
+            Console.WriteLine("\nТип уведомления:");
+            Console.WriteLine("1. Все типы");
+            Console.WriteLine("2. Создание заказа (📦)");
+            Console.WriteLine("3. Завершение заказа (🎉)");
+            Console.WriteLine("4. Успешный платеж (✅)");
+            Console.WriteLine("5. Ошибка платежа (❌)");
+            Console.WriteLine("6. Обработка платежа (⏳)");
+            Console.WriteLine("7. Платеж завершен (✅)");
+            Console.WriteLine("8. Обновление баланса (💰)");
+            Console.WriteLine("9. Изменение статуса (🔄)");
+            Console.WriteLine("10. Ошибка (❌)");
+            Console.Write("Выберите тип: ");
+
+            var typeChoice = Console.ReadLine();
+            filter.Type = typeChoice switch
+            {
+                "2" => NotificationType.OrderCreated,
+                "3" => NotificationType.OrderCompleted,
+                "4" => NotificationType.PaymentSuccess,
+                "5" => NotificationType.PaymentFailed,
+                "6" => NotificationType.PaymentProcessing,
+                "7" => NotificationType.PaymentCompleted,
+                "8" => NotificationType.BalanceUpdated,
+                "9" => NotificationType.StatusChanged,
+                "10" => NotificationType.Error,
+                _ => null
+            };
+        }
+        else
+        {
+            // Если выбрана категория, показываем подкатегории для уточнения
+            switch (filter.Category)
+            {
+                case NotificationCategory.Orders:
+                    Console.WriteLine("\nТип уведомления о заказах:");
+                    Console.WriteLine("1. Все типы заказов");
+                    Console.WriteLine("2. Создание заказа (📦)");
+                    Console.WriteLine("3. Завершение заказа (🎉)");
+                    Console.Write("Выберите тип: ");
+
+                    var orderTypeChoice = Console.ReadLine();
+                    filter.Type = orderTypeChoice switch
+                    {
+                        "2" => NotificationType.OrderCreated,
+                        "3" => NotificationType.OrderCompleted,
+                        _ => null
+                    };
+                    break;
+
+                case NotificationCategory.Payments:
+                    Console.WriteLine("\nТип уведомления о платежах:");
+                    Console.WriteLine("1. Все типы платежей");
+                    Console.WriteLine("2. Успешный платеж (✅)");
+                    Console.WriteLine("3. Ошибка платежа (❌)");
+                    Console.WriteLine("4. Обработка платежа (⏳)");
+                    Console.WriteLine("5. Платеж завершен (✅)");
+                    Console.Write("Выберите тип: ");
+
+                    var paymentTypeChoice = Console.ReadLine();
+                    filter.Type = paymentTypeChoice switch
+                    {
+                        "2" => NotificationType.PaymentSuccess,
+                        "3" => NotificationType.PaymentFailed,
+                        "4" => NotificationType.PaymentProcessing,
+                        "5" => NotificationType.PaymentCompleted,
+                        _ => null
+                    };
+                    break;
+
+                case NotificationCategory.Errors:
+                    Console.WriteLine("\nТип ошибок:");
+                    Console.WriteLine("1. Все ошибки");
+                    Console.WriteLine("2. Ошибка платежа (❌)");
+                    Console.WriteLine("3. Другие ошибки (❌)");
+                    Console.Write("Выберите тип: ");
+
+                    var errorTypeChoice = Console.ReadLine();
+                    filter.Type = errorTypeChoice switch
+                    {
+                        "2" => NotificationType.PaymentFailed,
+                        "3" => NotificationType.Error,
+                        _ => null
+                    };
+                    break;
+            }
+        }
+
         Console.Write("\nID заказа (Enter - пропустить): ");
         var orderId = Console.ReadLine()?.Trim();
         if (!string.IsNullOrEmpty(orderId)) filter.OrderId = orderId;
-        
+
         Console.Write("Поиск текста (Enter - пропустить): ");
         var searchText = Console.ReadLine()?.Trim();
         if (!string.IsNullOrEmpty(searchText)) filter.SearchText = searchText;
-        
+
         Console.WriteLine("\nПериод:");
         Console.WriteLine("1. Все время");
         Console.WriteLine("2. Последний час");
         Console.WriteLine("3. Сегодня");
         Console.WriteLine("4. Последние 24 часа");
+        Console.WriteLine("5. Последняя неделя");
         Console.Write("Выберите период: ");
-        
+
         var periodChoice = Console.ReadLine();
         switch (periodChoice)
         {
@@ -332,31 +504,36 @@ public class NotificationViewer
             case "4":
                 filter.StartDate = DateTime.Now.AddHours(-24);
                 break;
+            case "5":
+                filter.StartDate = DateTime.Now.AddDays(-7);
+                break;
         }
-        
+
         Console.WriteLine("\nСортировка:");
         Console.WriteLine("1. Сначала новые");
         Console.WriteLine("2. Сначала старые");
         Console.WriteLine("3. По типу");
+        Console.WriteLine("4. По категории");
         var sortChoice = Console.ReadLine()?.Trim();
         filter.SortBy = sortChoice switch
         {
             "2" => SortBy.DateAscending,
             "3" => SortBy.Type,
+            "4" => SortBy.Category,
             _ => SortBy.DateDescending
         };
-        
+
         var notifications = _notificationService.GetNotifications(_userId, filter);
-        
+
         if (!notifications.Any())
         {
-            ConsoleUI.ShowInfo("ℹ️ Уведомлений не найдено");
+            ConsoleUI.ShowInfo($"ℹ️ Уведомлений не найдено по выбранным критериям");
             ConsoleUI.WaitForEnter();
             return;
         }
-        
+
         ConsoleUI.ShowHeader($"Отфильтрованные уведомления ({notifications.Count})");
-        
+
         if (_settings.ShowAsCards)
         {
             ShowAsCards(notifications);
@@ -365,6 +542,84 @@ public class NotificationViewer
         {
             ShowAsList(notifications);
         }
+    }
+
+    private void ShowNotificationStats(List<Notification> notifications)
+    {
+        ConsoleUI.ShowHeader("📊 Статистика уведомлений");
+        
+        var stats = new Dictionary<NotificationType, int>();
+        var categories = new Dictionary<NotificationCategory, int>();
+        
+        foreach (var notification in notifications)
+        {
+            // Статистика по типам
+            if (!stats.ContainsKey(notification.Type))
+                stats[notification.Type] = 0;
+            stats[notification.Type]++;
+            
+            // Статистика по категориям
+            var category = GetNotificationCategory(notification.Type);
+            if (!categories.ContainsKey(category))
+                categories[category] = 0;
+            categories[category]++;
+        }
+        
+        Console.WriteLine($"Всего уведомлений: {notifications.Count}");
+        Console.WriteLine($"\n📈 По категориям:");
+        
+        foreach (var category in categories.OrderByDescending(c => c.Value))
+        {
+            var percentage = (double)category.Value / notifications.Count * 100;
+            Console.WriteLine($"   {GetCategoryIcon(category.Key)} {category.Key}: {category.Value} ({percentage:F1}%)");
+        }
+        
+        Console.WriteLine($"\n📊 По типам:");
+        
+        foreach (var stat in stats.OrderByDescending(s => s.Value))
+        {
+            var percentage = (double)stat.Value / notifications.Count * 100;
+            Console.WriteLine($"   {GetNotificationIcon(stat.Key)} {GetNotificationTitle(stat.Key)}: {stat.Value} ({percentage:F1}%)");
+        }
+        
+        var todayCount = notifications.Count(n => n.Timestamp.Date == DateTime.Today);
+        Console.WriteLine($"\n📅 Сегодня: {todayCount} уведомлений");
+        
+        ConsoleUI.WaitForEnter();
+    }
+    
+    private NotificationCategory GetNotificationCategory(NotificationType type)
+    {
+        return type switch
+        {
+            NotificationType.OrderCreated or 
+            NotificationType.OrderCompleted => NotificationCategory.Orders,
+            
+            NotificationType.PaymentSuccess or 
+            NotificationType.PaymentFailed or 
+            NotificationType.PaymentProcessing => NotificationCategory.Payments,
+            
+            NotificationType.BalanceUpdated => NotificationCategory.Balance,
+            
+            NotificationType.StatusChanged => NotificationCategory.Status,
+            
+            NotificationType.Error => NotificationCategory.Errors,
+            
+            _ => NotificationCategory.Other
+        };
+    }
+    
+    private string GetCategoryIcon(NotificationCategory category)
+    {
+        return category switch
+        {
+            NotificationCategory.Orders => "📦",
+            NotificationCategory.Payments => "💳",
+            NotificationCategory.Balance => "💰",
+            NotificationCategory.Status => "📊",
+            NotificationCategory.Errors => "❌",
+            _ => "ℹ️"
+        };
     }
 
     private void ExportCurrentNotification(Notification notification)
@@ -389,6 +644,7 @@ public class NotificationViewer
                 {
                     notification.Id,
                     Type = notification.Type.ToString(),
+                    Category = GetNotificationCategory(notification.Type).ToString(),
                     notification.Content,
                     Timestamp = notification.Timestamp.ToString("yyyy-MM-dd HH:mm:ss"),
                     notification.OrderId,
@@ -443,12 +699,56 @@ public class NotificationViewer
         
         ConsoleUI.WaitForEnter();
     }
+    
+    private void ShowOrderStatus(string orderId)
+    {
+        try
+        {
+            var response = _apiService.GetAsync<JsonElement>($"/orders/{orderId}").Result;
+            if (response.Success)
+            {
+                var data = response.Data!;
+                ConsoleUI.ShowHeader($"📦 Статус заказа {orderId}");
+                
+                if (data.TryGetProperty("status", out var status))
+                {
+                    var statusColor = GetStatusColor(status.GetString()!);
+                    Console.WriteLine($"📊 Статус: {statusColor}{status.GetString()}{ConsoleUI.Reset}");
+                }
+                
+                if (data.TryGetProperty("amount", out var amount))
+                {
+                    Console.WriteLine($"💰 Сумма: {amount.GetDecimal():F2} ₽");
+                }
+                
+                if (data.TryGetProperty("createdAt", out var createdAt))
+                {
+                    Console.WriteLine($"📅 Создан: {DateTime.Parse(createdAt.GetString()!):dd.MM.yyyy HH:mm:ss}");
+                }
+                
+                if (data.TryGetProperty("updatedAt", out var updatedAt) && updatedAt.ValueKind != JsonValueKind.Null)
+                {
+                    Console.WriteLine($"🔄 Обновлен: {DateTime.Parse(updatedAt.GetString()!):dd.MM.yyyy HH:mm:ss}");
+                }
+            }
+            else
+            {
+                ConsoleUI.ShowError($"Ошибка получения статуса заказа: {response.Error}");
+            }
+        }
+        catch (Exception ex)
+        {
+            ConsoleUI.ShowError($"Ошибка: {ex.Message}");
+        }
+        
+        ConsoleUI.WaitForEnter();
+    }
 
     private void SaveSettings()
     {
         try
         {
-            var settingsService = new DisplaySettingsService();
+            var settingsService = DisplaySettingsService.Instance;
             settingsService.SaveSettings();
         }
         catch (Exception ex)

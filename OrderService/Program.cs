@@ -45,7 +45,7 @@ builder.Services.AddHealthChecks()
 
 var app = builder.Build();
 
-// 🔥 ВАЖНО: Применяем миграции при старте
+// Применяем миграции при старте
 try
 {
     using var scope = app.Services.CreateScope();

@@ -8,9 +8,25 @@ public class DisplaySettingsService
     private DisplaySettings _settings;
     private static readonly string SettingsFile = "/app/settings/settings.json";
     
+    // Статический экземпляр для синглтона
+    private static DisplaySettingsService? _instance;
+    
+    // Делаем конструктор публичным
     public DisplaySettingsService()
     {
         _settings = LoadSettings();
+    }
+    
+    public static DisplaySettingsService Instance
+    {
+        get
+        {
+            if (_instance == null)
+            {
+                _instance = new DisplaySettingsService();
+            }
+            return _instance;
+        }
     }
     
     public DisplaySettings Settings => _settings;
@@ -25,15 +41,13 @@ public class DisplaySettingsService
                 var loaded = JsonSerializer.Deserialize<DisplaySettings>(json);
                 if (loaded != null)
                 {
-                    if (!loaded.ShowAsCards) loaded.ShowAsCards = false;
-                    if (loaded.NotificationsPerPage <= 0) loaded.NotificationsPerPage = 10;
                     return loaded;
                 }
             }
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Console.WriteLine($"❌ Ошибка загрузки настроек: {ex.Message}");
+            // Без сообщения об ошибке
         }
         
         return CreateDefaultSettings();
@@ -44,9 +58,9 @@ public class DisplaySettingsService
         try
         {
             var directory = Path.GetDirectoryName(SettingsFile);
-            if (!Directory.Exists(directory))
+            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
             {
-                Directory.CreateDirectory(directory!);
+                Directory.CreateDirectory(directory);
             }
             
             var json = JsonSerializer.Serialize(_settings, new JsonSerializerOptions
@@ -57,9 +71,9 @@ public class DisplaySettingsService
             
             File.WriteAllText(SettingsFile, json);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Console.WriteLine($"❌ Ошибка сохранения настроек: {ex.Message}");
+            // Без сообщения об ошибке
         }
     }
     
@@ -70,10 +84,16 @@ public class DisplaySettingsService
             ShowEmojis = true,
             ColorMode = ColorMode.Full,
             AutoRefreshBalance = true,
-            NotificationSound = false,
             ShowProgressAnimation = true,
             ShowAsCards = false,
-            NotificationsPerPage = 10
+            ShowPopupNotifications = true,
+            NotificationsPerPage = 10,
+            NotifyOrderCreated = true,
+            NotifyPaymentProcessing = true,
+            NotifyPaymentCompleted = true,
+            NotifyOrderCompleted = true,
+            NotifyBalanceUpdates = true,
+            NotifyErrors = true
         };
     }
 }

@@ -36,7 +36,7 @@ public class AccountController : ControllerBase
             _logger.LogInformation("✅ Balance topped up for user {UserId}. New balance: {Balance}", 
                 request.UserId, balance);
 
-            // 🔥 Асинхронно запускаем проверку ожидающих заказов
+            // Асинхронно запускаем проверку ожидающих заказов
             _ = Task.Run(async () => 
             {
                 try
@@ -156,7 +156,7 @@ public class AccountController : ControllerBase
             httpClient.BaseAddress = new Uri("http://order-service:80");
             httpClient.Timeout = TimeSpan.FromSeconds(30);
 
-            // 🔥 ПЕРВОЕ: Получаем заказы пользователя
+            // Получаем заказы пользователя
             var response = await httpClient.GetAsync($"/orders?userId={userId}");
         
             if (!response.IsSuccessStatusCode)
@@ -196,7 +196,7 @@ public class AccountController : ControllerBase
                     _logger.LogDebug("📝 [AUTO-PAYMENT] Checking order {OrderId}: amount={Amount}, status={Status}", 
                         orderId, amount, status);
 
-                    // 🔥 ВТОРОЕ: Проверяем условия для автоматической оплаты
+                    // Проверяем условия для автоматической оплаты
                     if ((status == "PaymentFailed" || status == "WaitingForFunds") && 
                         amount <= currentBalance)
                     {
@@ -204,7 +204,7 @@ public class AccountController : ControllerBase
                         _logger.LogInformation("🎯 [AUTO-PAYMENT] Found payable order {OrderId}, amount: {Amount}, status: {Status}", 
                             orderId, amount, status);
 
-                        // 🔥 ТРЕТЬЕ: Пытаемся оплатить через payment-service
+                        // Пытаемся оплатить через payment-service
                         try
                         {
                             // Создаем отдельный HttpClient для payment-service
@@ -230,7 +230,7 @@ public class AccountController : ControllerBase
                             
                                 currentBalance -= amount; // Обновляем локальный баланс
                             
-                                // 🔥 ЧЕТВЕРТОЕ: Обновляем статус заказа через order-service
+                                // Обновляем статус заказа через order-service
                                 try
                                 {
                                     var updateResponse = await httpClient.PutAsJsonAsync(

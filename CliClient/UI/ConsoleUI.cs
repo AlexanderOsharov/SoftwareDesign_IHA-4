@@ -135,6 +135,9 @@ public static class ConsoleUI
             NotificationType.OrderCreated => "📦",
             NotificationType.StatusChanged => "🔄",
             NotificationType.BalanceUpdated => "💰",
+            NotificationType.PaymentProcessing => "⏳",
+            NotificationType.PaymentCompleted => "✅",
+            NotificationType.OrderCompleted => "🎉",
             _ => "ℹ️"
         };
     }
@@ -279,6 +282,74 @@ public static class ConsoleUI
         Console.WriteLine($"\n{Gray}{message}{Reset}");
         Console.ReadLine();
     }
+
+    public static string CreateBox(string title, string content, string borderColor = Cyan)
+    {
+        const int boxWidth = 56;
+
+        // Функция для подсчета видимой длины
+        int GetVisibleLength(string text)
+        {
+            var clean = System.Text.RegularExpressions.Regex.Replace(
+                text,
+                @"\x1b\[[0-9;]*m",
+                "");
+            return clean.Length;
+        }
+
+        var result = new StringBuilder();
+
+        // Верхняя рамка
+        result.AppendLine($"{borderColor}╔══════════════════════════════════════════════════════════╗{Reset}");
+
+        // Заголовок
+        if (!string.IsNullOrEmpty(title))
+        {
+            var titleVisibleLength = GetVisibleLength(title);
+            var titlePadding = boxWidth - titleVisibleLength;
+            var paddingLeft = titlePadding / 2;
+            var paddingRight = titlePadding - paddingLeft;
+
+            result.Append($"{borderColor}║{Reset}");
+            result.Append(new string(' ', Math.Max(0, paddingLeft)));
+            result.Append($"{title}");
+            result.Append(new string(' ', Math.Max(0, paddingRight)));
+            result.AppendLine($"{borderColor}║{Reset}");
+            result.AppendLine($"{borderColor}╠══════════════════════════════════════════════════════════╣{Reset}");
+        }
+
+        // Содержимое
+        var lines = content.Split('\n');
+        foreach (var line in lines)
+        {
+            var visibleLength = GetVisibleLength(line);
+            var padding = boxWidth - visibleLength;
+            result.Append($"{borderColor}║{Reset} ");
+            result.Append($"{line}");
+            result.Append(new string(' ', Math.Max(0, padding)));
+            result.AppendLine($" {borderColor}║{Reset}");
+        }
+
+        // Нижняя рамка
+        result.Append($"{borderColor}╚══════════════════════════════════════════════════════════╝{Reset}");
+
+        return result.ToString();
+    }
+
+    public static void ClearRestOfScreen()
+    {
+        // Получаем текущую позицию курсора
+        int currentLine = Console.CursorTop;
+
+        // Перемещаем курсор в начало следующей строки
+        Console.SetCursorPosition(0, currentLine + 1);
+
+        // Очищаем оставшуюся часть экрана
+        Console.Write(new string(' ', Console.WindowWidth * (Console.WindowHeight - currentLine - 2)));
+
+        // Возвращаем курсор на исходную позицию
+        Console.SetCursorPosition(0, currentLine);
+    }
 }
 
 public class OrderInfo
@@ -288,4 +359,246 @@ public class OrderInfo
     public string Status { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
+}
+
+public class PopupNotificationViewer
+{
+    private readonly Notification _notification;
+    private readonly DisplaySettings _settings;
+    private readonly ApiService? _apiService;
+    private readonly int _totalCount;
+    private readonly int _currentIndex;
+    
+    public PopupNotificationViewer(
+        Notification notification, 
+        DisplaySettings settings, 
+        ApiService? apiService,
+        int totalCount,
+        int currentIndex)
+    {
+        _notification = notification;
+        _settings = settings;
+        _apiService = apiService;
+        _totalCount = totalCount;
+        _currentIndex = currentIndex;
+    }
+    
+    public async Task<bool> ShowAsync()
+    {
+        Console.Clear();
+
+        // Заголовок с информацией о количестве
+        var headerText = $"📨 Новое уведомление ({_currentIndex + 1}/{_totalCount})";
+        ConsoleUI.ShowHeader(headerText);
+
+        // Показываем карточку уведомления
+        ShowNotificationCard();
+
+        // Навигация
+        var navigationInfo = GetNavigationInfo();
+        Console.WriteLine($"\n{navigationInfo}{ConsoleUI.Gray}[A] Назад • [D] Вперед • [V] Все уведомления • [Q] Закрыть{ConsoleUI.Reset}");
+        Console.Write($"{ConsoleUI.Blue}👉 Выбор:{ConsoleUI.Reset} ");
+
+        var key = Console.ReadKey(true);
+
+        switch (key.Key)
+        {
+            case ConsoleKey.V:
+                Console.Clear();
+                Console.WriteLine($"{ConsoleUI.Yellow}Перейдите в меню уведомлений (пункт 7){ConsoleUI.Reset}");
+                await Task.Delay(1500);
+                return false; // Выходим из просмотра
+
+            case ConsoleKey.A:
+            case ConsoleKey.LeftArrow:
+                if (_currentIndex > 0)
+                {
+                    Console.WriteLine($"\n{ConsoleUI.Yellow}⬅️ Возврат к предыдущему{ConsoleUI.Reset}");
+                    await Task.Delay(300);
+                    return true; // Идем назад
+                }
+                else
+                {
+                    Console.WriteLine($"\n{ConsoleUI.Yellow}ℹ️ Это первое уведомление{ConsoleUI.Reset}");
+                    await Task.Delay(1500);
+                    return false; // Остаемся
+                }
+
+            case ConsoleKey.D:
+            case ConsoleKey.RightArrow:
+                if (_currentIndex < _totalCount - 1)
+                {
+                    Console.WriteLine($"\n{ConsoleUI.Yellow}➡️ Далее ({_totalCount - _currentIndex - 1} осталось){ConsoleUI.Reset}");
+                    await Task.Delay(300);
+                    return true; // Идем вперед
+                }
+                else
+                {
+                    Console.WriteLine($"\n{ConsoleUI.Yellow}ℹ️ Это последнее уведомление{ConsoleUI.Reset}");
+                    await Task.Delay(1500);
+                    return false; // Остаемся
+                }
+
+            case ConsoleKey.Q:
+            case ConsoleKey.Enter:
+            case ConsoleKey.Escape:
+                Console.WriteLine($"\n{ConsoleUI.Yellow}Закрыто{ConsoleUI.Reset}");
+                await Task.Delay(300);
+                return false; // Выходим
+
+            default:
+                // Если нажата другая клавиша - просто закрываем
+                Console.WriteLine($"\n{ConsoleUI.Yellow}ℹ️ Закрыто{ConsoleUI.Reset}");
+                await Task.Delay(300);
+                return false;
+        }
+    }
+    
+    private string GetNavigationInfo()
+    {
+        var info = new StringBuilder();
+        
+        // Информация о просмотре
+        if (_totalCount > 1)
+        {
+            var progress = $"{ConsoleUI.Cyan}📄 Просмотрено: {_currentIndex + 1} из {_totalCount}{ConsoleUI.Reset}";
+            info.AppendLine(progress);
+        }
+        
+        // Информация о количестве уведомлений
+        var countInfo = $"{ConsoleUI.Yellow}📬 Всего непрочитанных: {_totalCount}{ConsoleUI.Reset}";
+        info.AppendLine(countInfo);
+        
+        return info.ToString();
+    }
+    
+    private void ShowNotificationCard()
+    {
+        var color = GetNotificationColor(_notification.Type);
+        var icon = _settings.ShowEmojis ? GetNotificationIcon(_notification.Type) : "";
+        
+        const int boxWidth = 56;
+        
+        int GetVisibleLength(string text)
+        {
+            var clean = System.Text.RegularExpressions.Regex.Replace(
+                text, 
+                @"\x1b\[[0-9;]*m", 
+                "");
+            return clean.Length;
+        }
+        
+        string RemoveEmojis(string text)
+        {
+            return text
+                .Replace("✅", "[Успех]")
+                .Replace("❌", "[Ошибка]")
+                .Replace("📦", "[Заказ]")
+                .Replace("💰", "[Сумма]")
+                .Replace("📊", "[Статус]")
+                .Replace("⏳", "[Ожидание]")
+                .Replace("💳", "[Платеж]")
+                .Replace("🔄", "[Обновление]")
+                .Replace("🔔", "[Уведомление]")
+                .Replace("👤", "[Пользователь]")
+                .Replace("⚠️", "[Внимание]")
+                .Replace("ℹ️", "[Инфо]")
+                .Replace("➕", "[Пополнение]")
+                .Replace("➖", "[Списание]")
+                .Replace("🎉", "[Завершено]")
+                .Replace("🚫", "[Отменено]");
+        }
+        
+        // Верхняя рамка
+        Console.WriteLine($"{color}╔══════════════════════════════════════════════════════════╗{ConsoleUI.Reset}");
+        
+        // Заголовок с типом и временем
+        var headerText = $"{icon} {GetNotificationTitle(_notification.Type)} {_notification.Timestamp:HH:mm:ss}";
+        var headerVisibleLength = GetVisibleLength(headerText);
+        var headerPadding = boxWidth - headerVisibleLength;
+        
+        Console.WriteLine($"{color}║ {headerText}{new string(' ', Math.Max(0, headerPadding))} ║{ConsoleUI.Reset}");
+        Console.WriteLine($"{color}╠══════════════════════════════════════════════════════════╣{ConsoleUI.Reset}");
+        
+        // Содержимое
+        var lines = _notification.Content.Split('\n');
+        foreach (var line in lines)
+        {
+            var cleanLine = _settings.ShowEmojis ? line : RemoveEmojis(line);
+            var visibleLength = GetVisibleLength(cleanLine);
+            
+            if (visibleLength > boxWidth)
+            {
+                for (int i = 0; i < cleanLine.Length; i += boxWidth)
+                {
+                    var part = cleanLine.Substring(i, Math.Min(boxWidth, cleanLine.Length - i));
+                    var partVisibleLength = GetVisibleLength(part);
+                    var partPadding = boxWidth - partVisibleLength;
+                    Console.WriteLine($"{color}║ {part}{new string(' ', Math.Max(0, partPadding))} ║{ConsoleUI.Reset}");
+                }
+            }
+            else
+            {
+                var padding = boxWidth - visibleLength;
+                Console.WriteLine($"{color}║ {cleanLine}{new string(' ', Math.Max(0, padding))} ║{ConsoleUI.Reset}");
+            }
+        }
+        
+        // Нижняя рамка
+        Console.WriteLine($"{color}╚══════════════════════════════════════════════════════════╝{ConsoleUI.Reset}");
+    }
+    
+    private string GetNotificationColor(NotificationType type)
+    {
+        if (_settings.ColorMode == ColorMode.Monochrome)
+            return ConsoleUI.Reset;
+            
+        return type switch
+        {
+            NotificationType.Error => ConsoleUI.Red,
+            NotificationType.PaymentSuccess or 
+            NotificationType.PaymentCompleted or 
+            NotificationType.OrderCompleted => ConsoleUI.Green,
+            NotificationType.PaymentFailed => ConsoleUI.Red,
+            NotificationType.OrderCreated => ConsoleUI.Cyan,
+            NotificationType.StatusChanged => ConsoleUI.Blue,
+            NotificationType.BalanceUpdated => ConsoleUI.Green,
+            NotificationType.PaymentProcessing => ConsoleUI.Yellow,
+            _ => ConsoleUI.Yellow
+        };
+    }
+    
+    private string GetNotificationIcon(NotificationType type)
+    {
+        return type switch
+        {
+            NotificationType.Error => "❌",
+            NotificationType.PaymentSuccess or 
+            NotificationType.PaymentCompleted => "✅",
+            NotificationType.PaymentFailed => "❌",
+            NotificationType.OrderCreated => "📦",
+            NotificationType.StatusChanged => "🔄",
+            NotificationType.BalanceUpdated => "💰",
+            NotificationType.PaymentProcessing => "⏳",
+            NotificationType.OrderCompleted => "🎉",
+            _ => "ℹ️"
+        };
+    }
+    
+    private string GetNotificationTitle(NotificationType type)
+    {
+        return type switch
+        {
+            NotificationType.Error => "Ошибка",
+            NotificationType.PaymentSuccess => "Успешный платеж",
+            NotificationType.PaymentFailed => "Ошибка платежа",
+            NotificationType.OrderCreated => "Создание заказа",
+            NotificationType.StatusChanged => "Изменение статуса",
+            NotificationType.BalanceUpdated => "Обновление баланса",
+            NotificationType.PaymentProcessing => "Обработка платежа",
+            NotificationType.PaymentCompleted => "Платеж завершен",
+            NotificationType.OrderCompleted => "Заказ завершен",
+            _ => "Уведомление"
+        };
+    }
 }

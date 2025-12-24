@@ -149,7 +149,7 @@ public class KafkaOrderConsumer : BackgroundService
                 _ => "Статус обновлен"
             };
 
-            // ✅ Отправляем уведомление через SignalR о статусе заказа
+            // Отправляем уведомление через SignalR о статусе заказа
             await _hubContext.Clients.Group(orderId.ToString()).SendAsync(
                 "OrderStatusChanged", 
                 JsonSerializer.Serialize(new
@@ -162,7 +162,7 @@ public class KafkaOrderConsumer : BackgroundService
                     requiresAction = newStatus == OrderStatus.WaitingForFunds
                 }));
 
-            // ✅ Отправляем отдельное уведомление о платеже
+            // Отправляем отдельное уведомление о платеже
             await _hubContext.Clients.Group(orderId.ToString()).SendAsync(
                 "PaymentCompleted",
                 JsonSerializer.Serialize(new

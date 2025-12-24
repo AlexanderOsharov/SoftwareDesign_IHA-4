@@ -48,7 +48,7 @@ builder.Services.AddHttpClient("PaymentService", client =>
 
 // Register services
 builder.Services.AddSingleton<OrderService>();
-builder.Services.AddScoped<OrderService>();
+//builder.Services.AddScoped<OrderService>();
 
 var app = builder.Build();
 
