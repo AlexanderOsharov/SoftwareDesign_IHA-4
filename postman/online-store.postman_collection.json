@@ -1,0 +1,137 @@
+{
+  "info": {
+    "name": "Online Store API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Create Order",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n    \"userId\": \"{{user_id}}\",\n    \"amount\": {{amount}}\n}"
+        },
+        "url": {
+          "raw": "{{api_gateway_url}}/orders",
+          "host": ["{{api_gateway_url}}"],
+          "path": ["orders"]
+        }
+      }
+    },
+    {
+      "name": "Get Orders by User",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{api_gateway_url}}/orders?userId={{user_id}}",
+          "host": ["{{api_gateway_url}}"],
+          "path": ["orders"],
+          "query": [
+            {
+              "key": "userId",
+              "value": "{{user_id}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Get Order by ID",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{api_gateway_url}}/orders/{{order_id}}",
+          "host": ["{{api_gateway_url}}"],
+          "path": ["orders", "{{order_id}}"]
+        }
+      }
+    },
+    {
+      "name": "Top Up Account",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{api_gateway_url}}/account/topup?userId={{user_id}}&amount={{amount}}",
+          "host": ["{{api_gateway_url}}"],
+          "path": ["account", "topup"],
+          "query": [
+            {
+              "key": "userId",
+              "value": "{{user_id}}"
+            },
+            {
+              "key": "amount",
+              "value": "{{amount}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Get Account Balance",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{api_gateway_url}}/account/balance/{{user_id}}",
+          "host": ["{{api_gateway_url}}"],
+          "path": ["account", "balance", "{{user_id}}"]
+        }
+      }
+    },
+    {
+      "name": "Health Check - Ready",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{order_service_url}}/health/ready",
+          "host": ["{{order_service_url}}"],
+          "path": ["health", "ready"]
+        }
+      }
+    },
+    {
+      "name": "Health Check - Live",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{order_service_url}}/health/live",
+          "host": ["{{order_service_url}}"],
+          "path": ["health", "live"]
+        }
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "api_gateway_url",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "order_service_url",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "payment_service_url",
+      "value": "http://localhost:8082"
+    },
+    {
+      "key": "user_id",
+      "value": "123e4567-e89b-12d3-a456-426614174000"
+    },
+    {
+      "key": "order_id",
+      "value": "789e4567-e89b-12d3-a456-426614174111"
+    },
+    {
+      "key": "amount",
+      "value": "150.75"
+    }
+  ]
+}

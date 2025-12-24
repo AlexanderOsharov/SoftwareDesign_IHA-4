@@ -1,0 +1,93 @@
+# ========================================
+# .NET Core / .NET 9
+# ========================================
+bin/
+obj/
+out/
+publish/
+*.nupkg
+*.nupkg.sha512
+*.nuspec
+*.deps.json
+*.runtimeconfig.json
+*.pdb
+*.dll
+*.exe
+*.xml
+*.zip
+*.log
+TestResults/
+dotnet-*.json
+
+# ========================================
+# Visual Studio / IDE
+# ========================================
+.vs/
+.vscode/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.csproj.user
+*.sln.meta
+*.csproj.meta
+*.userprefs
+ReSharper*/
+*.DotSettings
+*.resharper
+
+# ========================================
+# Docker
+# ========================================
+.dockerignore
+!Dockerfile
+!*.dockerfile
+
+# ========================================
+# OS & Editor
+# ========================================
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.tmp
+*.bak
+*.orig
+*.rej
+
+# ========================================
+# Secrets & Env
+# ========================================
+.env
+.env.local
+.env.*.local
+secrets.json
+
+# ========================================
+# Logs & Exported Data
+# ========================================
+*.log
+CliClient/export/
+/export/
+logs/
+*.json       # исключаем все .json, кроме конфигов
+!appsettings.json
+!appsettings.*.json
+!*.csproj
+!*.sln
+!*.props
+!*.targets
+!postman/*.json
+
+# ========================================
+# PostgreSQL / DB dumps
+# ========================================
+*.sql~
+*.dump
+*.backup
+
+# ========================================
+# Kafka / Temp
+# ========================================
+kafka-logs/
+redpanda/
